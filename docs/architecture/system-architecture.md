@@ -49,6 +49,24 @@ flowchart LR
 4. Django validates the internal token using constant-time comparison (`HasInternalServiceToken`), persists the event, resolves the matching lead by phone number, and publishes a screen-pop message to Redis.
 5. Django Channels broadcasts the update over WebSockets to the relevant connected sales representative(s).
 
+## Database Schema & Relationships (Stage 02)
+
+```mermaid
+erDiagram
+    PIPELINE ||--o{ LEAD : "contains (PROTECT)"
+    USER ||--o{ LEAD : "assigned_to (SET_NULL)"
+    LEAD ||--o{ LEAD_ACTIVITY : "tracks (CASCADE)"
+    USER ||--o{ LEAD_ACTIVITY : "performed_by (SET_NULL)"
+    LEAD ||--o{ CALL_LOG : "matches (SET_NULL)"
+    USER ||--o{ CALL_LOG : "representative (SET_NULL)"
+```
+
+- **Custom User (`accounts_user`)**: UUID primary key, unique lowercased email (`USERNAME_FIELD = "email"`), optional international `phone_number`, CRM roles (`ADMIN`, `MANAGER`, `SALES_REP`).
+- **Pipeline (`pipelines_pipeline`)**: UUID primary key, unique `name`, `source_type` (`WEBINAR`, `SEMINAR`, `META_ADS`, `COLLEGE_DATA`, `REFERRAL`, `WEBSITE`, `OTHER`). Deleting a pipeline with existing leads is blocked via `PROTECT`.
+- **Lead (`leads_lead`)**: UUID primary key, international phone normalization into E.164 (`normalized_phone_number`), unique constraint preventing duplicate leads across formatting differences.
+- **LeadActivity (`activities_lead_activity`)**: Immutable timeline entries (`NOTE`, `STATUS_CHANGE`, `PIPELINE_UPDATE`, `ASSIGNMENT`, `CALL`, `OTHER`).
+- **CallLog (`calls_call_log`)**: Nullable `lead` and `representative` to support unknown callers and unassigned calls. Unique constraint on `(provider, provider_call_id)` prevents duplicate provider events. `SET_NULL` prevents cascading deletion of call history.
+
 ## Security Boundaries
 
 - **No shared DB access:** FastAPI never reads or writes PostgreSQL directly.

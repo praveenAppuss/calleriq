@@ -55,10 +55,18 @@ python manage.py runserver 8000
 
 Verify health: `GET http://localhost:8000/api/v1/health/`
 
+Seed safe demo data (development only, repeatable):
+
+```powershell
+python manage.py seed_demo_data
+```
+
+OpenAPI docs: `http://localhost:8000/api/docs/`
+
 Run tests:
 
 ```powershell
-python manage.py test apps.common
+python manage.py test apps
 ```
 
 ## 4. FastAPI Call Gateway
