@@ -4,8 +4,8 @@
 
 CallerIQ is a modular, production-oriented SaaS CRM platform designed to identify incoming callers instantly, push real-time screen-pop context to sales representatives, and unify call activity with lead and pipeline management.
 
-> **Current Stage:** Stage 02 — Database Architecture & Backend Foundation.
-> Custom User, Pipeline, Lead, LeadActivity, and CallLog models, migrations, DRF read APIs, OpenAPI docs, Django admin, and repeatable demo seeding are implemented. Complete auth workflows, real telephony integration, and live WebSocket screen-pops are scoped for Stage 03+.
+> **Current Stage:** Stage 03 — Authentication, Authorization & Role-Based Access Control.
+> JWT login/refresh/logout/me/change-password, token blacklisting, auth throttling, RBAC permissions, user & representative APIs, React Login/protected routes, and Vitest + Django auth tests are implemented. Real telephony integration and live WebSocket screen-pops are scoped for Stage 04+.
 
 ## Problem Statement
 
