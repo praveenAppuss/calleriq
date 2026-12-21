@@ -1,8 +1,12 @@
 import { Outlet } from 'react-router-dom';
+import { useCallWebSocket } from '../../hooks/useCallWebSocket';
+import { CallerScreenPop } from '../calls/CallerScreenPop';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 
 export function AppShell() {
+  useCallWebSocket();
+
   return (
     <div className="flex h-screen overflow-hidden bg-surface-canvas">
       <Sidebar />
@@ -14,6 +18,7 @@ export function AppShell() {
           </div>
         </main>
       </div>
+      <CallerScreenPop />
     </div>
   );
 }

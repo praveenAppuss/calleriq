@@ -11,6 +11,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { NAV_ITEMS } from '../../config/navigation';
 import { logoutUser } from '../../store/authSlice';
+import { resetCallsState } from '../../store/callsSlice';
 import { setGlobalSearchQuery, setMobileMenuOpen } from '../../store/uiSlice';
 
 function getInitials(name, email) {
@@ -28,6 +29,7 @@ export function Topbar() {
   const location = useLocation();
   const searchQuery = useSelector((state) => state.ui.globalSearchQuery);
   const user = useSelector((state) => state.auth.user);
+  const wsStatus = useSelector((state) => state.calls.wsStatus);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const currentNav =
@@ -39,6 +41,7 @@ export function Topbar() {
 
   async function handleLogout() {
     setMenuOpen(false);
+    dispatch(resetCallsState());
     await dispatch(logoutUser());
     navigate('/login', { replace: true });
   }
@@ -68,6 +71,34 @@ export function Topbar() {
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
+        <span
+          title={`Screen-pop WebSocket status: ${wsStatus}`}
+          className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:inline-flex ${
+            wsStatus === 'connected'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                ? 'border-amber-200 bg-amber-50 text-amber-700'
+                : 'border-slate-200 bg-slate-50 text-slate-500'
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              wsStatus === 'connected'
+                ? 'bg-emerald-500'
+                : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                  ? 'bg-amber-500'
+                  : 'bg-slate-400'
+            }`}
+          />
+          {wsStatus === 'connected'
+            ? 'Live'
+            : wsStatus === 'reconnecting'
+              ? 'Reconnecting'
+              : wsStatus === 'connecting'
+                ? 'Connecting'
+                : 'Offline'}
+        </span>
+
         <div className="relative hidden md:block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
