@@ -107,12 +107,21 @@ DATABASES = {
 
 # Redis powers the Django Channels layer for real-time screen-pops.
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+REDIS_CACHE_URL = os.getenv("REDIS_CACHE_URL", "redis://localhost:6379/1")
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
             "hosts": [REDIS_URL],
         },
+    }
+}
+
+# Separate Redis DB for Django caching & multi-worker DRF throttling.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_CACHE_URL,
     }
 }
 

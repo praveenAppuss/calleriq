@@ -23,11 +23,16 @@ if env_bool("DJANGO_USE_SQLITE_FALLBACK", default=False):
         }
     }
 
-# Allow explicit opt-in in-memory channel layer when Redis is unavailable locally.
+# Allow explicit opt-in in-memory channel layer & cache when Redis is unavailable locally.
 if env_bool("DJANGO_USE_INMEMORY_CHANNELS", default=False):
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels.layers.InMemoryChannelLayer",
+        }
+    }
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         }
     }
 
