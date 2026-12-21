@@ -3,11 +3,15 @@
 import logging
 
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
+
+
+class DetailMessageSerializer(serializers.Serializer):
+    detail = serializers.CharField()
 
 from .auth_serializers import (
     AuthUserSerializer,
@@ -57,6 +61,7 @@ class LogoutView(APIView):
         summary="Logout and blacklist refresh token",
         tags=["Authentication"],
         request=LogoutSerializer,
+        responses={200: DetailMessageSerializer},
     )
     def post(self, request):
         serializer = LogoutSerializer(data=request.data)
@@ -90,6 +95,7 @@ class ChangePasswordView(APIView):
         summary="Change current user password",
         tags=["Authentication"],
         request=ChangePasswordSerializer,
+        responses={200: DetailMessageSerializer},
     )
     def post(self, request):
         serializer = ChangePasswordSerializer(

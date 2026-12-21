@@ -98,7 +98,20 @@ class CRMApiIntegrationTests(TestCase):
         self.assertEqual(resp.json()["results"][0]["lead_count"], 2)
 
     def test_calls_endpoint_filters_unknown_callers(self) -> None:
+        # SALES_REP must not see unassigned unknown calls.
         self.client.force_authenticate(user=self.user)
+        rep_resp = self.client.get(reverse("calls:call-list"), {"unknown_only": "true"})
+        self.assertEqual(rep_resp.status_code, 200)
+        self.assertEqual(rep_resp.json()["count"], 0)
+
+        # MANAGER can monitor all calls including unassigned unknown callers.
+        manager = User.objects.create_user(
+            email="api.manager@example.com",
+            username="api_manager",
+            password="Password!123",
+            role=UserRole.MANAGER,
+        )
+        self.client.force_authenticate(user=manager)
         resp = self.client.get(reverse("calls:call-list"), {"unknown_only": "true"})
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
