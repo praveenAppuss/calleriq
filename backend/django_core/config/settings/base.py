@@ -42,6 +42,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "django_filters",
     "drf_spectacular",
     "corsheaders",
@@ -151,6 +152,14 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "apps.common.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 20,
+    "DEFAULT_THROTTLE_CLASSES": (
+        "rest_framework.throttling.ScopedRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_login": "10/minute",
+        "auth_refresh": "30/minute",
+        "auth_password": "10/minute",
+    },
     "EXCEPTION_HANDLER": "apps.common.exceptions.custom_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
@@ -161,9 +170,17 @@ SPECTACULAR_SETTINGS = {
         "REST API for CallerIQ — Real-Time Smart Caller ID & CRM Screen-Pop System. "
         "Django Core is the sole owner of the PostgreSQL business database."
     ),
-    "VERSION": "0.2.0",
+    "VERSION": "0.3.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    "ENUM_NAME_OVERRIDES": {
+        "LeadStatusEnum": "apps.leads.models.LeadStatus",
+        "CallStatusEnum": "apps.calls.models.CallStatus",
+        "CallDirectionEnum": "apps.calls.models.CallDirection",
+        "UserRoleEnum": "apps.accounts.models.UserRole",
+        "PipelineSourceTypeEnum": "apps.pipelines.models.PipelineSourceType",
+        "ActivityTypeEnum": "apps.activities.models.ActivityType",
+    },
 }
 
 SIMPLE_JWT = {
@@ -173,8 +190,9 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(
         days=int(os.getenv("JWT_REFRESH_TOKEN_DAYS", "7"))
     ),
-    "ROTATE_REFRESH_TOKENS": False,
-    "BLACKLIST_AFTER_ROTATION": False,
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 

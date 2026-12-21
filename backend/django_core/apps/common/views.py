@@ -5,10 +5,23 @@ from datetime import datetime, timezone
 from django.conf import settings
 from django.db import connection
 from django.db.utils import OperationalError
-from rest_framework import status
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+
+class HealthChecksDetailSerializer(serializers.Serializer):
+    database = serializers.CharField()
+    database_engine = serializers.CharField()
+
+
+class HealthResponseSerializer(serializers.Serializer):
+    service = serializers.CharField()
+    status = serializers.CharField()
+    timestamp = serializers.DateTimeField()
+    checks = HealthChecksDetailSerializer()
 
 
 class HealthCheckView(APIView):
@@ -17,6 +30,11 @@ class HealthCheckView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(
+        summary="Service health check",
+        tags=["Health"],
+        responses={200: HealthResponseSerializer, 503: HealthResponseSerializer},
+    )
     def get(self, request):
         db_status = "ok"
         try:
