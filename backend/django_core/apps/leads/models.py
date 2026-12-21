@@ -56,6 +56,8 @@ class Lead(models.Model):
         db_index=True,
     )
     notes = models.TextField(blank=True, default="")
+    is_archived = models.BooleanField(default=False, db_index=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -78,6 +80,10 @@ class Lead(models.Model):
             models.Index(
                 fields=["assigned_to", "status"],
                 name="idx_lead_assignee_status",
+            ),
+            models.Index(
+                fields=["is_archived", "normalized_phone_number"],
+                name="idx_lead_active_phone",
             ),
         ]
 
