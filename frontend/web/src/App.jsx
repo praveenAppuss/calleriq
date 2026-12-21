@@ -5,6 +5,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
 import { CallHistoryPage } from './pages/CallHistoryPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { LeadDetailPage } from './pages/LeadDetailPage';
 import { LeadsPage } from './pages/LeadsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PipelinesPage } from './pages/PipelinesPage';
@@ -36,6 +37,7 @@ export default function App() {
         >
           <Route path="/" element={<DashboardPage />} />
           <Route path="/leads" element={<LeadsPage />} />
+          <Route path="/leads/:id" element={<LeadDetailPage />} />
           <Route path="/calls" element={<CallHistoryPage />} />
           <Route path="/pipelines" element={<PipelinesPage />} />
           <Route
