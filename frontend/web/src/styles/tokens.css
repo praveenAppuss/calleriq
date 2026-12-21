@@ -1,0 +1,13 @@
+:root {
+  --color-sidebar-bg: #0f172a;
+  --color-sidebar-hover: #162136;
+  --color-sidebar-border: #1e293b;
+  --color-canvas-bg: #f6f8fb;
+  --color-surface-card: #ffffff;
+  --color-surface-border: #e2e8f0;
+  --color-brand-primary: #2563eb;
+  --color-brand-hover: #1d4ed8;
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748b;
+}
