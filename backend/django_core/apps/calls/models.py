@@ -1,0 +1,132 @@
+"""CallLog model preserving historical call events, including unknown callers."""
+
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.common.services import normalize_phone_number
+
+
+class CallDirection(models.TextChoices):
+    INBOUND = "INBOUND", "Inbound"
+    OUTBOUND = "OUTBOUND", "Outbound"
+
+
+class CallStatus(models.TextChoices):
+    RINGING = "RINGING", "Ringing"
+    ANSWERED = "ANSWERED", "Answered"
+    COMPLETED = "COMPLETED", "Completed"
+    MISSED = "MISSED", "Missed"
+    FAILED = "FAILED", "Failed"
+    BUSY = "BUSY", "Busy"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+class CallLog(models.Model):
+    """Historically accurate call log owned exclusively by Django Core.
+
+    Supports unknown callers (lead=None) and unassigned calls (representative=None).
+    Uses SET_NULL on lead/representative to prevent cascading deletion of call history.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    lead = models.ForeignKey(
+        "leads.Lead",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="call_logs",
+        db_index=True,
+    )
+    phone_number = models.CharField(
+        max_length=32,
+        help_text="Phone number reported by the telephony event or rep.",
+    )
+    normalized_phone_number = models.CharField(
+        max_length=20,
+        db_index=True,
+        editable=False,
+        help_text="Canonical E.164 phone number for caller matching.",
+    )
+    representative = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handled_calls",
+        db_index=True,
+    )
+    direction = models.CharField(
+        max_length=16,
+        choices=CallDirection.choices,
+        db_index=True,
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=CallStatus.choices,
+        default=CallStatus.RINGING,
+        db_index=True,
+    )
+    provider = models.CharField(max_length=64, db_index=True)
+    provider_call_id = models.CharField(max_length=128)
+    started_at = models.DateTimeField(db_index=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "calls_call_log"
+        ordering = ["-started_at"]
+        verbose_name = "Call Log"
+        verbose_name_plural = "Call Logs"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "provider_call_id"],
+                name="uq_call_provider_event_id",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(duration_seconds__isnull=True)
+                | models.Q(duration_seconds__gte=0),
+                name="chk_call_duration_non_negative",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["normalized_phone_number", "-started_at"],
+                name="idx_call_phone_started",
+            ),
+            models.Index(
+                fields=["representative", "-started_at"],
+                name="idx_call_rep_started",
+            ),
+            models.Index(
+                fields=["lead", "-started_at"],
+                name="idx_call_lead_started",
+            ),
+            models.Index(
+                fields=["status", "direction"],
+                name="idx_call_status_direction",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        if self.provider:
+            self.provider = self.provider.strip().lower()
+        self.normalized_phone_number = normalize_phone_number(self.phone_number)
+        if self.answered_at and self.started_at and self.answered_at < self.started_at:
+            raise ValidationError({"answered_at": "answered_at cannot be before started_at."})
+        if self.ended_at and self.started_at and self.ended_at < self.started_at:
+            raise ValidationError({"ended_at": "ended_at cannot be before started_at."})
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        target = self.lead.full_name if self.lead else "Unknown Caller"
+        return f"{self.direction} {self.status} — {target} ({self.normalized_phone_number})"
