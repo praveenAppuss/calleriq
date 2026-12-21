@@ -1,4 +1,4 @@
-"""DRF serializers for CallLog records."""
+"""DRF serializers for CallLog history, internal ingestion, and screen-pop lookup."""
 
 from rest_framework import serializers
 
@@ -30,6 +30,7 @@ class CallLogSerializer(serializers.ModelSerializer):
             "answered_at",
             "ended_at",
             "duration_seconds",
+            "metadata",
             "created_at",
             "updated_at",
         ]
@@ -40,3 +41,54 @@ class CallLogSerializer(serializers.ModelSerializer):
 
     def get_is_unknown_caller(self, obj: CallLog) -> bool:
         return obj.lead_id is None
+
+
+class InternalCallEventSerializer(serializers.Serializer):
+    """Validates normalized call events forwarded from FastAPI call_gateway."""
+
+    event_id = serializers.UUIDField(required=False)
+    provider_event_id = serializers.CharField(max_length=128)
+    event_type = serializers.ChoiceField(
+        choices=[
+            "incoming_call",
+            "outgoing_call",
+            "call_answered",
+            "call_completed",
+            "call_failed",
+        ]
+    )
+    provider = serializers.CharField(max_length=64)
+    provider_call_id = serializers.CharField(max_length=128)
+    direction = serializers.ChoiceField(choices=["inbound", "outbound"])
+    from_number = serializers.CharField(max_length=32)
+    to_number = serializers.CharField(max_length=32)
+    representative_email = serializers.EmailField(required=False, allow_null=True, allow_blank=True)
+    occurred_at = serializers.DateTimeField()
+    duration_seconds = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    metadata = serializers.DictField(required=False, default=dict)
+
+
+class InternalEventResultSerializer(serializers.Serializer):
+    duplicate = serializers.BooleanField()
+    provider_event_id = serializers.CharField()
+    call_log_id = serializers.UUIDField()
+    call_status = serializers.CharField()
+    caller_type = serializers.CharField()
+    normalized_phone_number = serializers.CharField()
+    representative_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class ScreenPopResponseSerializer(serializers.Serializer):
+    caller_type = serializers.CharField()
+    matched = serializers.BooleanField()
+    can_view_lead = serializers.BooleanField()
+    lead_id = serializers.UUIDField(allow_null=True)
+    caller_name = serializers.CharField()
+    phone_number = serializers.CharField()
+    location = serializers.CharField(allow_blank=True)
+    pipeline_name = serializers.CharField(allow_null=True)
+    pipeline_source = serializers.CharField(allow_null=True)
+    lead_status = serializers.CharField(allow_null=True)
+    assigned_rep_name = serializers.CharField(allow_null=True)
+    recent_call_summary = serializers.CharField(allow_null=True)
+    call = serializers.DictField(allow_null=True)

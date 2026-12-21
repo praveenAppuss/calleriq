@@ -75,6 +75,7 @@ class CallLog(models.Model):
     answered_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -130,3 +131,35 @@ class CallLog(models.Model):
     def __str__(self) -> str:
         target = self.lead.full_name if self.lead else "Unknown Caller"
         return f"{self.direction} {self.status} — {target} ({self.normalized_phone_number})"
+
+
+class CallEvent(models.Model):
+    """Idempotent log of raw normalized provider events for replay/deduplication safety."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    call_log = models.ForeignKey(
+        CallLog,
+        on_delete=models.CASCADE,
+        related_name="events",
+    )
+    provider = models.CharField(max_length=64, db_index=True)
+    provider_event_id = models.CharField(max_length=128)
+    event_type = models.CharField(max_length=32, db_index=True)
+    occurred_at = models.DateTimeField(db_index=True)
+    payload = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "calls_call_event"
+        ordering = ["-occurred_at"]
+        verbose_name = "Call Event"
+        verbose_name_plural = "Call Events"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "provider_event_id"],
+                name="uq_call_event_provider_event_id",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.provider}:{self.provider_event_id} ({self.event_type})"

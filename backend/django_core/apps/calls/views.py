@@ -1,15 +1,26 @@
-"""Thin DRF views for CallLog history with strict RBAC scoping."""
+"""DRF views for CallLog history, internal event ingestion, and least-privilege screen-pop."""
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django_filters.rest_framework import DjangoFilterBackend
-from drf_spectacular.utils import extend_schema
-from rest_framework import filters, generics
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import filters, generics, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import IsSalesRepOrAbove
+from apps.common.permissions import HasInternalServiceToken
+from apps.leads.services import lookup_lead_by_phone
 
 from .filters import CallLogFilter
 from .models import CallLog
-from .serializers import CallLogSerializer
+from .serializers import (
+    CallLogSerializer,
+    InternalCallEventSerializer,
+    InternalEventResultSerializer,
+    ScreenPopResponseSerializer,
+)
+from .services import build_screen_pop_payload, ingest_normalized_call_event
 
 
 @extend_schema(summary="List call logs (role-scoped)", tags=["Calls"])
@@ -30,3 +41,69 @@ class CallLogListView(generics.ListAPIView):
         if user.role in {UserRole.ADMIN, UserRole.MANAGER}:
             return qs
         return qs.filter(representative=user)
+
+
+class InternalCallEventIngestView(APIView):
+    """Internal endpoint receiving normalized events from FastAPI call_gateway."""
+
+    authentication_classes = []
+    permission_classes = [HasInternalServiceToken]
+
+    @extend_schema(
+        summary="Ingest normalized call event (internal service only)",
+        tags=["Calls"],
+        request=InternalCallEventSerializer,
+        responses={200: InternalEventResultSerializer},
+    )
+    def post(self, request):
+        serializer = InternalCallEventSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = ingest_normalized_call_event(serializer.validated_data)
+        except DjangoValidationError as exc:
+            return Response(
+                {"error": {"status_code": 400, "message": exc.messages[0], "details": {}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class ScreenPopLookupView(APIView):
+    """Least-privilege caller identification endpoint for incoming screen-pops.
+
+    Does NOT weaken `/api/v1/leads/lookup/`. If a caller belongs to another rep,
+    only minimal masked caller identification is returned (no private lead fields,
+    no email, no notes, no lead detail link).
+    """
+
+    permission_classes = [IsSalesRepOrAbove]
+
+    @extend_schema(
+        summary="Least-privilege caller screen-pop lookup",
+        tags=["Calls"],
+        parameters=[
+            OpenApiParameter(
+                name="phone",
+                required=True,
+                type=str,
+                description="International phone number to identify",
+            )
+        ],
+        responses={200: ScreenPopResponseSerializer},
+    )
+    def get(self, request):
+        raw_phone = request.query_params.get("phone", "")
+        try:
+            normalized, lead = lookup_lead_by_phone(raw_phone)
+        except DjangoValidationError as exc:
+            return Response(
+                {"error": {"status_code": 400, "message": exc.messages[0], "details": {}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = build_screen_pop_payload(
+            normalized_phone=normalized,
+            lead=lead,
+            viewer=request.user,
+        )
+        return Response(payload, status=status.HTTP_200_OK)
