@@ -1,5 +1,9 @@
-"""URL routes for call history and internal call event ingestion (Stage 02+)."""
+from django.urls import path
+
+from .views import CallLogListView
 
 app_name = "calls"
 
-urlpatterns = []
+urlpatterns = [
+    path("", CallLogListView.as_view(), name="call-list"),
+]

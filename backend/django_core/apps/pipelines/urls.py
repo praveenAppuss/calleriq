@@ -1,5 +1,9 @@
-"""URL routes for sales pipeline management (Stage 02+)."""
+from django.urls import path
+
+from .views import PipelineListView
 
 app_name = "pipelines"
 
-urlpatterns = []
+urlpatterns = [
+    path("", PipelineListView.as_view(), name="pipeline-list"),
+]
