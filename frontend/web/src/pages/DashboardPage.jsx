@@ -1,25 +1,70 @@
-import { Activity, Clock, PhoneCall, PhoneIncoming, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Kanban,
+  Loader2,
+  PhoneCall,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
 import { KpiCard } from '../components/ui/KpiCard';
-import {
-  DEMO_CALL_VOLUME,
-  DEMO_KPI_ITEMS,
-  DEMO_RECENT_ACTIVITIES,
-} from '../data/demoData';
-
-const KPI_ICONS = {
-  'active-leads': Users,
-  'calls-today': PhoneCall,
-  'avg-handle': Clock,
-  'match-rate': PhoneIncoming,
-};
-
-const MAX_BAR_VALUE = Math.max(
-  ...DEMO_CALL_VOLUME.map((row) => Math.max(row.inbound, row.outbound))
-);
+import { ACTIVITY_TYPE_META, getLeadStatusMeta } from '../config/crmConstants';
+import { apiClient } from '../services/api';
 
 export function DashboardPage() {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get('/dashboard/summary/')
+      .then(({ data }) => {
+        if (active) {
+          setSummary(data);
+          setError('');
+        }
+      })
+      .catch(() => {
+        if (active) setError('Unable to load dashboard summary.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-20 text-sm text-slate-500">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>Loading workspace metrics...</span>
+      </div>
+    );
+  }
+
+  if (error || !summary) {
+    return (
+      <Card className="p-8 text-center text-sm text-rose-600">
+        <AlertCircle className="mx-auto mb-2 h-6 w-6" />
+        {error || 'No dashboard data available.'}
+      </Card>
+    );
+  }
+
+  const maxStatusCount = Math.max(
+    1,
+    ...(summary.status_breakdown || []).map((row) => row.count)
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -28,26 +73,40 @@ export function DashboardPage() {
             Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Overview of caller identification, CRM activity, and team readiness.
+            Role-scoped CRM overview sourced directly from CallerIQ backend.
           </p>
         </div>
-        <Badge tone="warning">Stage 01 • Static Demo Data</Badge>
+        <Badge tone="success">Live Backend Data</Badge>
       </div>
 
       <section
         aria-label="Key metrics"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
-        {DEMO_KPI_ITEMS.map((item) => (
-          <KpiCard
-            key={item.id}
-            label={item.label}
-            value={item.value}
-            caption={item.caption}
-            badgeText={item.badgeText}
-            icon={KPI_ICONS[item.id]}
-          />
-        ))}
+        <KpiCard
+          label="Active Leads"
+          value={summary.total_leads}
+          caption="Excluding archived records"
+          icon={Users}
+        />
+        <KpiCard
+          label="New Leads"
+          value={summary.new_leads}
+          caption="Awaiting first outreach"
+          icon={Sparkles}
+        />
+        <KpiCard
+          label="Converted Leads"
+          value={summary.converted_leads}
+          caption="Marked as converted"
+          icon={CheckCircle2}
+        />
+        <KpiCard
+          label="Calls Logged"
+          value={summary.total_calls}
+          caption={`${summary.active_pipelines} active pipelines`}
+          icon={PhoneCall}
+        />
       </section>
 
       <section className="grid gap-6 lg:grid-cols-5">
@@ -55,114 +114,94 @@ export function DashboardPage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Call Activity Preview
+                Lead Status Breakdown
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Sample weekly inbound vs. outbound distribution
+                Current authorized lead distribution
               </p>
             </div>
-            <Badge tone="neutral">Demo Chart</Badge>
+            <Kanban className="h-4 w-4 text-slate-400" />
           </div>
 
-          <div className="mt-6 flex h-48 items-end justify-between gap-2.5 px-1">
-            {DEMO_CALL_VOLUME.map((entry) => {
-              const inboundHeight = Math.round(
-                (entry.inbound / MAX_BAR_VALUE) * 100
-              );
-              const outboundHeight = Math.round(
-                (entry.outbound / MAX_BAR_VALUE) * 100
-              );
+          <div className="mt-5 space-y-3">
+            {(summary.status_breakdown || []).map((row) => {
+              const meta = getLeadStatusMeta(row.status);
+              const pct = Math.round((row.count / maxStatusCount) * 100);
               return (
-                <div
-                  key={entry.day}
-                  className="flex flex-1 flex-col items-center gap-2"
-                >
-                  <div className="flex h-36 w-full items-end justify-center gap-1">
+                <div key={row.status} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-700">
+                      {meta.label}
+                    </span>
+                    <span className="text-slate-500">{row.count}</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100">
                     <div
-                      className="w-2.5 rounded-t bg-brand-600 transition-opacity hover:opacity-85"
-                      style={{ height: `${inboundHeight}%` }}
-                      title={`${entry.day} inbound (demo): ${entry.inbound}`}
-                    />
-                    <div
-                      className="w-2.5 rounded-t bg-slate-300 transition-opacity hover:opacity-85"
-                      style={{ height: `${outboundHeight}%` }}
-                      title={`${entry.day} outbound (demo): ${entry.outbound}`}
+                      className="h-2 rounded-full bg-brand-600 transition-all"
+                      style={{ width: `${row.count ? Math.max(pct, 6) : 0}%` }}
                     />
                   </div>
-                  <span className="text-[11px] font-medium text-slate-500">
-                    {entry.day}
-                  </span>
                 </div>
               );
             })}
           </div>
-
-          <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-3 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-brand-600" />
-              Inbound
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-slate-300" />
-              Outbound
-            </span>
-          </div>
         </Card>
 
         <Card className="overflow-hidden lg:col-span-3">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-slate-500" />
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Recent Activity
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Illustrative records — not connected to live telephony
-                </p>
-              </div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Recent Activities
+              </h2>
             </div>
-            <Badge tone="neutral">Demo Data</Badge>
+            <Link
+              to="/leads"
+              className="text-xs font-medium text-brand-600 hover:underline"
+            >
+              View leads
+            </Link>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[540px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-3">Contact</th>
-                  <th className="px-4 py-3">Channel</th>
-                  <th className="px-4 py-3">Rep</th>
-                  <th className="px-4 py-3">Outcome</th>
-                  <th className="px-5 py-3 text-right">Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {DEMO_RECENT_ACTIVITIES.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="transition-colors hover:bg-slate-50/80"
+          {summary.recent_activities.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-slate-500">
+              No lead activities recorded yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {summary.recent_activities.map((item) => {
+                const meta = ACTIVITY_TYPE_META[item.activity_type] || {
+                  label: item.activity_type,
+                  tone: 'neutral',
+                };
+                return (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-start justify-between gap-2 px-5 py-3 hover:bg-slate-50/70"
                   >
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-slate-900">{row.contact}</p>
-                      <p className="text-xs text-slate-500">{row.company}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {row.channel}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {row.rep}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={row.tone}>{row.outcome}</Badge>
-                    </td>
-                    <td className="px-5 py-3 text-right text-xs text-slate-500">
-                      {row.timestamp}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to={`/leads/${item.lead_id}`}
+                          className="text-sm font-medium text-slate-900 hover:text-brand-600"
+                        >
+                          {item.lead_name}
+                        </Link>
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {item.description}
+                      </p>
+                    </div>
+                    <div className="text-right text-[11px] text-slate-400">
+                      <p>{item.performed_by_name || 'System'}</p>
+                      <p>{new Date(item.created_at).toLocaleString()}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Card>
       </section>
     </div>
