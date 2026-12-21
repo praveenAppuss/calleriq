@@ -9,8 +9,13 @@ export function Sidebar() {
   const dispatch = useDispatch();
   const collapsed = useSelector((state) => state.ui.sidebarCollapsed);
   const mobileOpen = useSelector((state) => state.ui.mobileMenuOpen);
+  const userRole = useSelector((state) => state.auth.user?.role);
 
-  const groupedSections = NAV_ITEMS.reduce((acc, item) => {
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => !item.roles || !userRole || item.roles.includes(userRole)
+  );
+
+  const groupedSections = visibleItems.reduce((acc, item) => {
     if (!acc[item.section]) acc[item.section] = [];
     acc[item.section].push(item);
     return acc;
