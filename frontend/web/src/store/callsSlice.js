@@ -40,10 +40,20 @@ const callsSlice = createSlice({
       if (!screen_pop) return;
       state.activeEventType = event_type;
       state.activeScreenPop = screen_pop;
-      state.recentScreenPops = [
-        { event_type, screen_pop, receivedAt: new Date().toISOString() },
-        ...state.recentScreenPops.slice(0, 9),
-      ];
+      const callId = screen_pop.call?.provider_call_id;
+      const isDuplicate =
+        callId &&
+        state.recentScreenPops.some(
+          (entry) =>
+            entry.screen_pop?.call?.provider_call_id === callId &&
+            entry.event_type === event_type
+        );
+      if (!isDuplicate) {
+        state.recentScreenPops = [
+          { event_type, screen_pop, receivedAt: new Date().toISOString() },
+          ...state.recentScreenPops.slice(0, 9),
+        ];
+      }
     },
     dismissScreenPop(state) {
       state.activeScreenPop = null;
