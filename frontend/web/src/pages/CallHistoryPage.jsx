@@ -19,6 +19,7 @@ const STATUS_TONE = {
   RINGING: 'warning',
   ANSWERED: 'info',
   COMPLETED: 'success',
+  REJECTED: 'danger',
   MISSED: 'danger',
   FAILED: 'danger',
   BUSY: 'warning',
@@ -107,6 +108,7 @@ export function CallHistoryPage() {
             <option value="RINGING">Ringing</option>
             <option value="ANSWERED">Answered</option>
             <option value="COMPLETED">Completed</option>
+            <option value="REJECTED">Rejected</option>
             <option value="MISSED">Missed</option>
             <option value="FAILED">Failed</option>
           </select>

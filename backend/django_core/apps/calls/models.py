@@ -18,6 +18,7 @@ class CallStatus(models.TextChoices):
     RINGING = "RINGING", "Ringing"
     ANSWERED = "ANSWERED", "Answered"
     COMPLETED = "COMPLETED", "Completed"
+    REJECTED = "REJECTED", "Rejected"
     MISSED = "MISSED", "Missed"
     FAILED = "FAILED", "Failed"
     BUSY = "BUSY", "Busy"

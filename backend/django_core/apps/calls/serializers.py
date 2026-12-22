@@ -54,6 +54,7 @@ class InternalCallEventSerializer(serializers.Serializer):
             "outgoing_call",
             "call_answered",
             "call_completed",
+            "call_rejected",
             "call_failed",
         ]
     )
@@ -85,6 +86,8 @@ class ScreenPopResponseSerializer(serializers.Serializer):
     lead_id = serializers.UUIDField(allow_null=True)
     caller_name = serializers.CharField()
     phone_number = serializers.CharField()
+    email = serializers.EmailField(allow_null=True, allow_blank=True, required=False)
+    notes = serializers.CharField(allow_null=True, allow_blank=True, required=False)
     location = serializers.CharField(allow_blank=True)
     pipeline_name = serializers.CharField(allow_null=True)
     pipeline_source = serializers.CharField(allow_null=True)

@@ -1,4 +1,5 @@
 import {
+  Headphones,
   Kanban,
   LayoutDashboard,
   PhoneCall,
@@ -12,6 +13,13 @@ export const NAV_ITEMS = [
     label: 'Dashboard',
     path: '/',
     icon: LayoutDashboard,
+    section: 'Workspace',
+    roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
+  },
+  {
+    label: 'Call Console',
+    path: '/console',
+    icon: Headphones,
     section: 'Workspace',
     roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
   },
