@@ -11,6 +11,7 @@ from app.schemas.events import CallDirection, CallEventType, NormalizedCallEvent
         CallEventType.OUTGOING_CALL,
         CallEventType.CALL_ANSWERED,
         CallEventType.CALL_COMPLETED,
+        CallEventType.CALL_REJECTED,
         CallEventType.CALL_FAILED,
     ],
 )
