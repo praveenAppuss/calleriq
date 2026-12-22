@@ -38,6 +38,7 @@ class CallEventType(str, Enum):
     OUTGOING_CALL = "outgoing_call"
     CALL_ANSWERED = "call_answered"
     CALL_COMPLETED = "call_completed"
+    CALL_REJECTED = "call_rejected"
     CALL_FAILED = "call_failed"
 
 

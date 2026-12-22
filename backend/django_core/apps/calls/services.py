@@ -25,7 +25,17 @@ EVENT_TYPE_TO_STATUS = {
     "outgoing_call": CallStatus.RINGING,
     "call_answered": CallStatus.ANSWERED,
     "call_completed": CallStatus.COMPLETED,
+    "call_rejected": CallStatus.REJECTED,
     "call_failed": CallStatus.FAILED,
+}
+
+TERMINAL_STATUSES = {
+    CallStatus.COMPLETED,
+    CallStatus.REJECTED,
+    CallStatus.MISSED,
+    CallStatus.FAILED,
+    CallStatus.BUSY,
+    CallStatus.CANCELLED,
 }
 
 
@@ -96,6 +106,8 @@ def build_screen_pop_payload(
         "lead_id": str(lead.id) if is_authorized else None,
         "caller_name": lead.full_name,
         "phone_number": normalized_phone if is_authorized else mask_phone_number(normalized_phone),
+        "email": lead.email if is_authorized else None,
+        "notes": lead.notes if is_authorized else None,
         "location": lead.location,
         "pipeline_name": lead.pipeline.name if lead.pipeline else None,
         "pipeline_source": lead.pipeline.source_type if lead.pipeline else None,
@@ -233,6 +245,17 @@ def ingest_normalized_call_event(payload: dict) -> dict:
             },
         )
         if not created:
+            # Prevent terminal call states from reverting back to RINGING/ANSWERED.
+            if call_log.status in TERMINAL_STATUSES and new_status not in TERMINAL_STATUSES:
+                return {
+                    "duplicate": False,
+                    "ignored_transition": True,
+                    "provider_event_id": provider_event_id,
+                    "call_log_id": str(call_log.id),
+                    "call_status": call_log.status,
+                    "caller_type": "KNOWN_LEAD" if call_log.lead_id else "NEW_CALLER",
+                    "normalized_phone_number": call_log.normalized_phone_number,
+                }
             call_log.status = new_status
             if lead and call_log.lead_id is None:
                 call_log.lead = lead
@@ -240,7 +263,7 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                 call_log.representative = representative
             if new_status == CallStatus.ANSWERED and call_log.answered_at is None:
                 call_log.answered_at = occurred_at
-            if new_status in {CallStatus.COMPLETED, CallStatus.FAILED}:
+            if new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.REJECTED}:
                 call_log.ended_at = occurred_at
             if duration_seconds is not None:
                 call_log.duration_seconds = duration_seconds
@@ -270,7 +293,7 @@ def ingest_normalized_call_event(payload: dict) -> dict:
             }
 
         # Record a single non-duplicate CALL activity on terminal lifecycle events.
-        if lead is not None and new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.MISSED}:
+        if lead is not None and new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.MISSED, CallStatus.REJECTED}:
             marker = f"[call:{provider}:{provider_call_id}:{new_status}]"
             if not LeadActivity.objects.filter(
                 lead=lead, activity_type=ActivityType.CALL, description__contains=marker
