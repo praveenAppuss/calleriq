@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
-from app.adapters.base import TelephonyProviderAdapter
+from app.adapters.base import ProviderMetadata, TelephonyProviderAdapter
 from app.schemas.events import CallDirection, CallEventType, NormalizedCallEvent
 
 
@@ -14,6 +14,17 @@ class MockTelephonyAdapter(TelephonyProviderAdapter):
     @property
     def provider_name(self) -> str:
         return "mock"
+
+    @property
+    def metadata(self) -> ProviderMetadata:
+        return ProviderMetadata(
+            name="mock",
+            display_name="Mock Simulator",
+            is_implemented=True,
+            webhook_path="/api/v1/webhooks/mock/incoming/",
+            required_env_vars=(),
+            notes="Active local development simulator — no external provider required.",
+        )
 
     def verify_signature(
         self,
