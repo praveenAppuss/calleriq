@@ -163,3 +163,64 @@ class CallEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.provider}:{self.provider_event_id} ({self.event_type})"
+
+
+class TelephonyProviderChoice(models.TextChoices):
+    MOCK = "MOCK", "Mock Simulator"
+    TWILIO = "TWILIO", "Twilio (Future)"
+    EXOTEL = "EXOTEL", "Exotel (Future)"
+    PLIVO = "PLIVO", "Plivo (Future)"
+    VONAGE = "VONAGE", "Vonage (Future)"
+
+
+class IntegrationMode(models.TextChoices):
+    MOCK = "MOCK", "Mock Development Mode"
+    CLOUD_TELEPHONY = "CLOUD_TELEPHONY", "Cloud Telephony Webhook"
+    PBX = "PBX", "Company PBX Webhook"
+    ANDROID_COMPANION = "ANDROID_COMPANION", "Android Companion App (Future)"
+
+
+class TelephonyIntegrationConfig(models.Model):
+    """Stores non-secret telephony integration state & readiness metadata.
+
+    API tokens and signing secrets live ONLY in backend environment variables
+    and are never stored in this table or returned to the frontend.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    provider = models.CharField(
+        max_length=32,
+        choices=TelephonyProviderChoice.choices,
+        unique=True,
+        db_index=True,
+    )
+    display_name = models.CharField(max_length=64)
+    mode = models.CharField(
+        max_length=32,
+        choices=IntegrationMode.choices,
+        default=IntegrationMode.MOCK,
+    )
+    is_enabled = models.BooleanField(default=False)
+    is_implemented = models.BooleanField(default=False)
+    webhook_url_path = models.CharField(max_length=160)
+    required_env_vars = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="updated_integrations",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "calls_telephony_integration_config"
+        ordering = ["-is_implemented", "provider"]
+        verbose_name = "Telephony Integration Config"
+        verbose_name_plural = "Telephony Integration Configs"
+
+    def __str__(self) -> str:
+        state = "Enabled" if self.is_enabled else "Disabled"
+        return f"{self.display_name} ({state})"

@@ -1,6 +1,21 @@
 from django.contrib import admin
 
-from .models import CallLog
+from .models import CallEvent, CallLog, TelephonyIntegrationConfig
+
+
+@admin.register(CallEvent)
+class CallEventAdmin(admin.ModelAdmin):
+    list_display = ("provider", "provider_event_id", "event_type", "call_log", "occurred_at")
+    list_filter = ("provider", "event_type")
+    search_fields = ("provider_event_id", "call_log__provider_call_id")
+    readonly_fields = ("id", "created_at")
+
+
+@admin.register(TelephonyIntegrationConfig)
+class TelephonyIntegrationConfigAdmin(admin.ModelAdmin):
+    list_display = ("display_name", "provider", "mode", "is_implemented", "is_enabled", "updated_at")
+    list_filter = ("mode", "is_implemented", "is_enabled")
+    readonly_fields = ("id", "created_at", "updated_at")
 
 
 @admin.register(CallLog)
