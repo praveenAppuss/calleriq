@@ -10,13 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class CallerScreenPopConsumer(AsyncJsonWebsocketConsumer):
-    """Delivers scoped caller screen-pop events to authorized representatives.
-
-    - Unauthenticated / inactive connections are closed with code 4401.
-    - Every authenticated user joins only `rep_<user_id>`.
-    - ADMIN and MANAGER users also join `crm_supervisors`.
-    - SALES_REP users never receive another representative's private caller details.
-    """
+    """Delivers scoped caller screen-pop events to authorized representatives."""
 
     async def connect(self):
         user = self.scope.get("user")
@@ -54,11 +48,34 @@ class CallerScreenPopConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"type": "pong"})
 
     async def call_event(self, event):
-        """Relay a call event from Redis Channels directly to this socket."""
         await self.send_json(
             {
                 "type": "call.event",
                 "event_type": event.get("event_type"),
                 "screen_pop": event.get("screen_pop"),
+            }
+        )
+
+    async def call_claimed(self, event):
+        await self.send_json(
+            {
+                "type": "call.claimed",
+                "call_log_id": event.get("call_log_id"),
+                "provider_call_id": event.get("provider_call_id"),
+                "claimed_by_id": event.get("claimed_by_id"),
+                "claimed_by_name": event.get("claimed_by_name"),
+                "keep_active": event.get("keep_active", False),
+                "screen_pop": event.get("screen_pop"),
+            }
+        )
+
+    async def call_ended(self, event):
+        await self.send_json(
+            {
+                "type": "call.ended",
+                "call_log_id": event.get("call_log_id"),
+                "provider_call_id": event.get("provider_call_id"),
+                "status": event.get("status"),
+                "duration_seconds": event.get("duration_seconds"),
             }
         )

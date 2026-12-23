@@ -33,6 +33,11 @@ class User(AbstractUser):
         default=UserRole.SALES_REP,
         db_index=True,
     )
+    is_available = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Server-side availability flag for smart incoming call routing.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

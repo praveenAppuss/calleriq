@@ -2,7 +2,12 @@ import { useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { env } from '../config/env';
 import { getAccessToken } from '../services/authStorage';
-import { receiveCallEvent, setWsStatus } from '../store/callsSlice';
+import {
+  handleCallClaimed,
+  handleCallEnded,
+  receiveCallEvent,
+  setWsStatus,
+} from '../store/callsSlice';
 
 /**
  * Manages the JWT-authenticated WebSocket connection for real-time CallerIQ screen-pops.
@@ -47,12 +52,30 @@ export function useCallWebSocket() {
           try {
             const payload = JSON.parse(event.data);
             if (payload.type === 'call.event' && payload.screen_pop) {
-              dispatch(
-                receiveCallEvent({
-                  event_type: payload.event_type,
-                  screen_pop: payload.screen_pop,
-                })
-              );
+              const evt = payload.event_type;
+              if (
+                evt === 'call_completed' ||
+                evt === 'call_rejected' ||
+                evt === 'call_failed'
+              ) {
+                dispatch(
+                  handleCallEnded({
+                    call_log_id: payload.screen_pop.call?.id,
+                    provider_call_id: payload.screen_pop.call?.provider_call_id,
+                  })
+                );
+              } else {
+                dispatch(
+                  receiveCallEvent({
+                    event_type: evt,
+                    screen_pop: payload.screen_pop,
+                  })
+                );
+              }
+            } else if (payload.type === 'call.claimed') {
+              dispatch(handleCallClaimed(payload));
+            } else if (payload.type === 'call.ended') {
+              dispatch(handleCallEnded(payload));
             }
           } catch {
             // Ignore malformed messages safely.

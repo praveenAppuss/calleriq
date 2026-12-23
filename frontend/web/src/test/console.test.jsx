@@ -77,7 +77,7 @@ describe('CallConsolePage', () => {
         },
       },
     });
-    expect(screen.getByText('NEW CALLER')).toBeInTheDocument();
+    expect(screen.getByText('NEW')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^accept$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^reject$/i })).toBeInTheDocument();
   });

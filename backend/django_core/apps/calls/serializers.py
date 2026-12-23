@@ -10,6 +10,7 @@ from .models import CallLog
 class CallLogSerializer(serializers.ModelSerializer):
     lead_name = serializers.SerializerMethodField()
     representative = UserSummarySerializer(read_only=True)
+    handled_by = UserSummarySerializer(read_only=True)
     is_unknown_caller = serializers.SerializerMethodField()
 
     class Meta:
@@ -22,6 +23,10 @@ class CallLogSerializer(serializers.ModelSerializer):
             "phone_number",
             "normalized_phone_number",
             "representative",
+            "handled_by",
+            "routing_stage",
+            "offered_to_ids",
+            "routing_timeout_seconds",
             "direction",
             "status",
             "provider",
@@ -94,4 +99,7 @@ class ScreenPopResponseSerializer(serializers.Serializer):
     lead_status = serializers.CharField(allow_null=True)
     assigned_rep_name = serializers.CharField(allow_null=True)
     recent_call_summary = serializers.CharField(allow_null=True)
+    incoming_call_count = serializers.IntegerField(default=0)
+    outgoing_call_count = serializers.IntegerField(default=0)
+    previous_handlers = serializers.ListField(child=serializers.CharField(), default=list)
     call = serializers.DictField(allow_null=True)
