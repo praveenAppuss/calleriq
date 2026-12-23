@@ -168,6 +168,10 @@ class Stage9SmartRoutingTests(TestCase):
         self.assertEqual(data["outgoing_call_count"], 1)
         self.assertEqual(len(data["previous_handlers"]), 2)
 
+        denied_sim = self.client.get(reverse("calls:simulator-leads"))
+        self.assertEqual(denied_sim.status_code, 403)
+
+        self.client.force_authenticate(user=self.manager)
         sim = self.client.get(reverse("calls:simulator-leads"))
         self.assertEqual(sim.status_code, 200)
         self.assertEqual(len(sim.json()["leads"]), 1)
