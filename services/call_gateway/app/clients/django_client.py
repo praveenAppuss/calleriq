@@ -23,12 +23,25 @@ class DjangoEventClient(ABC):
 
 
 class HttpDjangoEventClient(DjangoEventClient):
-    """Production-ready HTTP client authenticated with X-Internal-Service-Token."""
+    """Production-ready HTTP client reusing a pooled keep-alive connection to Django."""
 
     def __init__(self, settings: Settings) -> None:
         self._base_url = settings.django_internal_base_url.rstrip("/")
         self._token = settings.internal_service_token
         self._timeout = settings.gateway_request_timeout_seconds
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout,
+                limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+            )
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
 
     async def forward_event(self, event: NormalizedCallEvent) -> dict:
         if not self._token:
@@ -43,13 +56,13 @@ class HttpDjangoEventClient(DjangoEventClient):
         }
         payload = event.model_dump(mode="json")
 
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(url, json=payload, headers=headers)
-            response.raise_for_status()
-            logger.info(
-                "forwarded_event event_id=%s event_type=%s provider=%s",
-                event.event_id,
-                event.event_type.value,
-                event.provider,
-            )
-            return response.json()
+        client = self._get_client()
+        response = await client.post(url, json=payload, headers=headers)
+        response.raise_for_status()
+        logger.info(
+            "forwarded_event event_id=%s event_type=%s provider=%s",
+            event.event_id,
+            event.event_type.value,
+            event.provider,
+        )
+        return response.json()

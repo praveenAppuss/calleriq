@@ -405,10 +405,16 @@ export function CallConsolePage() {
                     </div>
                   </div>
                 )}
-                {activeScreenPop.previous_handlers?.length > 0 && (
+                {activeScreenPop.previous_incoming_handlers?.length > 0 && (
                   <p className="text-[11px] text-slate-500">
-                    Handled previously by:{' '}
-                    {activeScreenPop.previous_handlers.join(', ')}
+                    Previous inbound handlers:{' '}
+                    {activeScreenPop.previous_incoming_handlers.join(', ')}
+                  </p>
+                )}
+                {activeScreenPop.previous_outgoing_handlers?.length > 0 && (
+                  <p className="text-[11px] text-slate-500">
+                    Previous outbound handlers:{' '}
+                    {activeScreenPop.previous_outgoing_handlers.join(', ')}
                   </p>
                 )}
               </div>
@@ -416,6 +422,26 @@ export function CallConsolePage() {
               {activeScreenPop.notes && (
                 <div className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
                   {activeScreenPop.notes}
+                </div>
+              )}
+
+              {activeScreenPop.recent_activities?.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50/70 p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Recent Pipeline Activity
+                  </p>
+                  {activeScreenPop.recent_activities.slice(0, 5).map((act) => (
+                    <div key={act.id} className="text-[11px] text-slate-600">
+                      <span className="font-medium text-slate-800">
+                        {act.activity_type}:
+                      </span>{' '}
+                      <span>{act.description}</span>
+                      <span className="block text-[10px] text-slate-400">
+                        {act.performed_by_name ? `${act.performed_by_name} • ` : ''}
+                        {new Date(act.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
 

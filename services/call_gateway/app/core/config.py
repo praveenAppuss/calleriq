@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     )
 
     django_internal_base_url: str = Field(
-        default="http://localhost:8000",
+        default="http://127.0.0.1:8000",
         alias="DJANGO_INTERNAL_BASE_URL",
     )
     internal_service_token: str = Field(

@@ -2,108 +2,126 @@
 
 **Real-Time Smart Caller ID & CRM Screen-Pop System**
 
-CallerIQ is a modular, production-oriented SaaS CRM platform designed to identify incoming callers instantly, push real-time screen-pop context to sales representatives, and unify call activity with lead and pipeline management.
+CallerIQ identifies incoming callers directly from PostgreSQL and delivers real-time screen-pop notifications to sales representatives over authenticated WebSockets.
 
-> **Current Stage:** Stage 05 — Real-Time Call Gateway, Caller Identification & Screen-Pop.
-> End-to-end simulated call pipeline implemented: Mock Telephony Adapter → FastAPI → Django → PostgreSQL 16.16 → Redis/Django Channels WebSockets → React Caller Screen-Pop & live Call History. Real telephony provider adapters are scoped for Stage 06+.
+> **Current Status:** Complete simulated-call end-to-end workflow (Mock Telephony Adapter → FastAPI Call Gateway → Django Core → PostgreSQL 16 → Redis 7 / Django Channels → React Sales Call Console & Caller Screen-Pop). Real-world telephony provider webhooks and mobile SIM call detection are **not** activated in this build.
 
-## Problem Statement
+## Key Features
 
-Sales and support teams often answer incoming calls without knowing who is calling, which company they represent, or what happened in previous interactions. This creates slower response times, repetitive discovery questions, and fragmented call records.
-
-## Core Objectives
-
-- Identify incoming callers in real time and surface relevant CRM context immediately.
-- Normalize webhook events across telephony providers behind a clean adapter layer.
-- Keep CRM business logic and relational data under a single authoritative backend.
-- Deliver a fast, refined, enterprise-grade web interface for sales teams.
+- **Real-Time Caller Identification:** E.164 international phone normalization with unique indexed PostgreSQL lookup (`uq_lead_normalized_phone`, `idx_lead_active_phone`).
+- **Existing Customer Screen-Pop:** Displays customer name, phone number, location, pipeline/source, enquiry details (`notes`), total inbound & outbound calls, previous **inbound** and **outbound** call handlers, and the latest `LeadActivity` pipeline history.
+- **Unknown Caller Workflow:** Displays a clear `NEW` badge and phone number with zero invented details, plus an optional **Create Lead** modal that atomically links the active `CallLog` without creating duplicates.
+- **Smart Call Routing & Console (`/console`):** Routes incoming calls to the assigned available rep first, then escalates to eligible fallback reps; atomic first-acceptance-wins claiming, Accept/Reject/End Call controls, availability toggle, and role-scoped call history.
+- **Database-Driven Call Simulator (`/simulator`):** Restricted to `ADMIN` and `MANAGER`. Selects existing dummy or genuine leads (with pipeline filtering) or accepts manual unknown phone numbers. Caller identification always matches strictly by phone number in PostgreSQL.
+- **Demo vs. Genuine Data Separation:** Explicit `is_demo` boolean markers on `Pipeline`, `Lead`, and `CallLog` keep dummy enquiries and `mock`/`demo` call logs out of normal operational dashboards, lists, and KPIs while remaining usable inside `/simulator`.
+- **Security & RBAC:** JWT authentication with refresh rotation & logout blacklisting, strict `ADMIN` / `MANAGER` / `SALES_REP` enforcement, least-privilege screen-pop masking for cross-rep callers, and `X-Internal-Service-Token` authentication between FastAPI and Django.
 
 ## Technology Stack
 
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | React 19, Vite, JavaScript, Redux Toolkit, React Router, Tailwind CSS, Lucide React, Axios |
-| **Main Backend** | Python 3.13, Django 5.2, Django REST Framework, Django Channels, Daphne, SimpleJWT |
-| **Call Event Service** | Python 3.13, FastAPI, Pydantic v2, Uvicorn, HTTPX |
-| **Database** | PostgreSQL 16 (owned exclusively by Django) |
-| **Real-Time** | Redis 7 + Django Channels + WebSockets |
-| **Infrastructure & CI** | Docker, Docker Compose, GitHub Actions |
-
-## Architecture Overview
-
-- **Django Core (`backend/django_core`)**: Owns authentication, leads, pipelines, call history, activities, sales reps, PostgreSQL migrations, and WebSocket broadcasting.
-- **FastAPI Call Gateway (`services/call_gateway`)**: Stateless telephony webhook adapter that validates and normalizes call events (`incoming_call`, `outgoing_call`, `call_answered`, `call_completed`, `call_failed`) and forwards them securely to Django using `X-Internal-Service-Token`.
-- **Redis**: Serves as the Django Channels layer for real-time event fan-out.
-- **React Web (`frontend/web`)**: Provides the CRM shell, navigation, dashboard preview, and future incoming call screen-pop experience.
-
-See [System Architecture](docs/architecture/system-architecture.md) and [Architecture Decision Records](docs/architecture/decisions.md) for full details.
+| **Main Backend** | Python 3.13, Django 5.2, Django REST Framework, Django Channels, Daphne (ASGI), SimpleJWT |
+| **Call Event Service** | Python 3.13, FastAPI, Pydantic v2, Uvicorn, HTTPX (pooled keep-alive client) |
+| **Database** | PostgreSQL 16 (sole source of truth, owned exclusively by Django) |
+| **Real-Time & Cache** | Redis 7 + Django Channels + WebSockets |
+| **Infrastructure** | Docker, Docker Compose, GitHub Actions |
 
 ## Folder Structure
 
 ```text
 CallerIQ/
 ├── frontend/web/              # React + Vite + Tailwind CSS + Redux Toolkit
-├── backend/django_core/       # Django + DRF + Channels + SimpleJWT (sole DB owner)
+├── backend/django_core/       # Django + DRF + Channels + Daphne (sole DB owner)
 ├── services/call_gateway/     # FastAPI webhook adapter & event normalizer
 ├── infrastructure/
 │   ├── docker/                # Service Dockerfiles
-│   └── scripts/               # Local PowerShell helper scripts
-├── docs/
-│   ├── architecture/          # System architecture & ADRs
-│   ├── api/                   # API & internal contract references
-│   └── development/           # Setup & troubleshooting guides
-├── .github/workflows/         # GitHub Actions CI pipeline
-├── .editorconfig
-├── .env.example
-├── .gitignore
-├── CONTRIBUTING.md
-├── docker-compose.yml         # Local PostgreSQL & Redis
+│   └── scripts/               # Local PowerShell helpers & call simulator script
+├── docs/                      # Architecture, API, telephony readiness & setup guides
+├── docker-compose.yml         # Local PostgreSQL 16 & Redis 7
 └── README.md
 ```
 
-## Quick Start
+## Quick Start (Windows / PowerShell)
 
 1. **Configure environment**
    ```powershell
    Copy-Item .env.example .env
    ```
+   > On Windows, prefer `127.0.0.1` instead of `localhost` for `DJANGO_INTERNAL_BASE_URL`, `POSTGRES_HOST`, and `REDIS_URL` to avoid IPv6 fallback delays.
+
 2. **Start PostgreSQL and Redis**
    ```powershell
    docker compose up -d postgres redis
    ```
-3. **Run Django Core** (`http://localhost:8000/api/v1/health/`)
+
+3. **Run Django Core (Daphne ASGI on `http://127.0.0.1:8000`)**
    ```powershell
    cd backend/django_core
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    pip install -r requirements/dev.txt
    python manage.py migrate
-   python manage.py runserver 8000
+   python -m daphne -b 127.0.0.1 -p 8000 config.asgi:application
    ```
-4. **Run FastAPI Call Gateway** (`http://localhost:8001/docs`)
+   > Restart Daphne whenever you pull code changes or run migrations — it does not auto-reload like `runserver`.
+
+4. **Seed Dummy Enquiry Data (optional, development only, repeatable)**
+   ```powershell
+   python manage.py seed_demo_data
+   ```
+   Creates `5` demo users, `6` pipelines, `72` realistic fictional enquiries, and `110` historical inbound/outbound call logs — all tagged `is_demo=True`. Rerunning creates zero duplicates.
+   - Demo login password: `DemoPass!2026`
+   - Accounts: `demo.admin@example.com`, `demo.manager@example.com`, `demo.rep1@example.com`, `demo.rep2@example.com`, `demo.rep3@example.com`
+
+5. **Run FastAPI Call Gateway (`http://127.0.0.1:8001/docs`)**
    ```powershell
    cd services/call_gateway
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    pip install -r requirements/dev.txt
-   uvicorn app.main:app --reload --port 8001
+   $env:GATEWAY_ENABLE_MOCK_EVENTS="true"
+   uvicorn app.main:app --host 127.0.0.1 --port 8001
    ```
-5. **Run React Web App** (`http://localhost:5173`)
+
+6. **Run React Web App (`http://localhost:5173`)**
    ```powershell
    cd frontend/web
    npm install
    npm run dev
    ```
 
-Detailed Windows setup steps, fallback flags (without Docker), and troubleshooting live in [docs/development/setup.md](docs/development/setup.md).
+## Running the Call Simulator
 
-## Implementation Status
+1. Sign in as `demo.admin@example.com` or `demo.manager@example.com`.
+2. Open **Call Simulator** (`/simulator`) in the sidebar.
+3. Choose **Existing Lead** (optionally filter by pipeline/source) or **Unknown Caller** (enter any E.164 phone number).
+4. Click **Simulate Incoming Call**. Events flow through the real `FastAPI → Django → PostgreSQL → Redis Channels → WebSocket → React` pipeline.
+5. Switch to **Sales Call Console** (`/console`) to Accept, Reject, End Call, inspect pipeline history, or click **Create Lead** for unknown callers.
 
-| Component | Stage 01 Status |
-| --- | --- |
-| Monorepo layout & Git standards | Complete |
-| Django Core modular foundation & health endpoint | Complete |
-| FastAPI Call Gateway, schemas, adapter interface & tests | Complete |
-| React CRM shell & responsive navigation | Complete (static demo data on Dashboard) |
-| Docker Compose (PostgreSQL + Redis) & CI workflow | Configured |
-| Auth workflows, Lead CRUD, Telephony integrations, Live WS | Planned (Stage 02+) |
+## Running Tests
+
+```powershell
+# Django (with PostgreSQL & Redis running)
+cd backend/django_core
+python manage.py test apps
+
+# FastAPI
+cd services/call_gateway
+pytest -v
+
+# React + Production Build
+cd frontend/web
+npm test
+npm run build
+```
+
+## Mock Telephony Limitations & Real Integration Requirements
+
+The included **mock simulator is not a real telephone integration**. Ordinary web browsers cannot detect incoming Android/iOS SIM calls.
+
+To handle real-world incoming calls, CallerIQ requires one of:
+- **Cloud Telephony / PBX Webhooks:** Connect a provider adapter (Twilio, Exotel, Plivo, or Vonage — extension points exist in `services/call_gateway`) that sends signed HTTPS webhooks to FastAPI with verified provider credentials.
+- **Android Companion App:** A native Android app with appropriate OS call-state permissions that posts authenticated incoming-call events to FastAPI.
+
+See [docs/architecture/telephony-readiness.md](docs/architecture/telephony-readiness.md) and [docs/development/setup.md](docs/development/setup.md) for detailed guides.

@@ -56,6 +56,12 @@ class Stage11SalesConsoleTests(TestCase):
             notes="Asked about weekend cohort fees.",
         )
         now = timezone.now()
+        LeadActivity.objects.create(
+            lead=self.known_lead,
+            activity_type=ActivityType.PIPELINE_UPDATE,
+            description="Registered for Weekend Webinar.",
+            performed_by=self.rep1,
+        )
         CallLog.objects.create(
             lead=self.known_lead,
             phone_number=self.known_lead.phone_number,
@@ -98,8 +104,14 @@ class Stage11SalesConsoleTests(TestCase):
         self.assertEqual(data["notes"], "Asked about weekend cohort fees.")
         self.assertEqual(data["incoming_call_count"], 1)
         self.assertEqual(data["outgoing_call_count"], 1)
+        self.assertEqual(data["previous_incoming_handlers"], ["Rahul One"])
+        self.assertEqual(data["previous_outgoing_handlers"], ["Priya Two"])
         self.assertIn("Rahul One", data["previous_handlers"])
         self.assertIn("Priya Two", data["previous_handlers"])
+        self.assertEqual(len(data["recent_activities"]), 1)
+        self.assertEqual(data["recent_activities"][0]["activity_type"], "PIPELINE_UPDATE")
+        self.assertEqual(data["recent_activities"][0]["description"], "Registered for Weekend Webinar.")
+        self.assertEqual(data["recent_activities"][0]["performed_by_name"], "Rahul One")
 
     def test_unknown_caller_returns_new_caller_without_creating_lead(self) -> None:
         initial_leads = Lead.objects.count()

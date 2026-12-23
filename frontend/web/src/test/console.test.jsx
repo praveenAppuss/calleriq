@@ -98,7 +98,17 @@ describe('CallConsolePage', () => {
         notes: 'Enquired about batch timings.',
         incoming_call_count: 3,
         outgoing_call_count: 2,
-        previous_handlers: ['Rahul One', 'Priya Two'],
+        previous_incoming_handlers: ['Rahul One'],
+        previous_outgoing_handlers: ['Priya Two'],
+        recent_activities: [
+          {
+            id: 'act-1',
+            activity_type: 'PIPELINE_UPDATE',
+            description: 'Attended live webinar.',
+            performed_by_name: 'Rahul One',
+            created_at: '2026-12-20T10:00:00Z',
+          },
+        ],
         call: {
           id: 'c1',
           provider: 'mock',
@@ -113,6 +123,7 @@ describe('CallConsolePage', () => {
     expect(screen.getByText('Enquired about batch timings.')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
-    expect(screen.getByText(/Rahul One, Priya Two/)).toBeInTheDocument();
+    expect(screen.getByText(/Previous inbound handlers: Rahul One/)).toBeInTheDocument();
+    expect(screen.getByText(/Attended live webinar\./)).toBeInTheDocument();
   });
 });

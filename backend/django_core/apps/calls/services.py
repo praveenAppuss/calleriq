@@ -77,6 +77,9 @@ def build_screen_pop_payload(
             "incoming_call_count": 0,
             "outgoing_call_count": 0,
             "previous_handlers": [],
+            "previous_incoming_handlers": [],
+            "previous_outgoing_handlers": [],
+            "recent_activities": [],
             "call": _serialize_call_summary(call_log) if call_log else None,
         }
 
@@ -91,6 +94,9 @@ def build_screen_pop_payload(
     incoming_count = 0
     outgoing_count = 0
     previous_handlers: list[str] = []
+    previous_incoming_handlers: list[str] = []
+    previous_outgoing_handlers: list[str] = []
+    recent_activities: list[dict] = []
     recent_summary = None
 
     if is_authorized:
@@ -110,14 +116,36 @@ def build_screen_pop_payload(
                 + (f" ({last_call.duration_seconds}s)" if last_call.duration_seconds is not None else "")
             )
 
-        seen_names: set[str] = set()
-        for c in prior_qs.order_by("-started_at")[:20]:
+        seen_all: set[str] = set()
+        seen_in: set[str] = set()
+        seen_out: set[str] = set()
+        for c in prior_qs.order_by("-started_at")[:30]:
             rep_obj = c.handled_by or c.representative
-            if rep_obj:
-                name = rep_obj.full_name
-                if name not in seen_names:
-                    seen_names.add(name)
-                    previous_handlers.append(name)
+            if not rep_obj:
+                continue
+            name = rep_obj.full_name
+            if name not in seen_all:
+                seen_all.add(name)
+                previous_handlers.append(name)
+            if c.direction == CallDirection.INBOUND and name not in seen_in:
+                seen_in.add(name)
+                previous_incoming_handlers.append(name)
+            elif c.direction == CallDirection.OUTBOUND and name not in seen_out:
+                seen_out.add(name)
+                previous_outgoing_handlers.append(name)
+
+        recent_activities = [
+            {
+                "id": str(act.id),
+                "activity_type": act.activity_type,
+                "description": act.description,
+                "performed_by_name": act.performed_by.full_name if act.performed_by else None,
+                "created_at": act.created_at.isoformat(),
+            }
+            for act in LeadActivity.objects.filter(lead=lead)
+            .select_related("performed_by")
+            .order_by("-created_at")[:5]
+        ]
 
     return {
         "caller_type": "KNOWN_LEAD",
@@ -137,6 +165,9 @@ def build_screen_pop_payload(
         "incoming_call_count": incoming_count,
         "outgoing_call_count": outgoing_count,
         "previous_handlers": previous_handlers,
+        "previous_incoming_handlers": previous_incoming_handlers,
+        "previous_outgoing_handlers": previous_outgoing_handlers,
+        "recent_activities": recent_activities,
         "call": _serialize_call_summary(call_log) if call_log else None,
     }
 

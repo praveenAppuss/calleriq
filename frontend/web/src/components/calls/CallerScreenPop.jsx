@@ -181,9 +181,14 @@ export function CallerScreenPop() {
                 {screenPop.outgoing_call_count ?? 0} outbound
               </p>
             )}
-            {screenPop.previous_handlers?.length > 0 && (
+            {screenPop.previous_incoming_handlers?.length > 0 && (
               <p className="text-[11px] text-slate-500">
-                Previous handlers: {screenPop.previous_handlers.join(', ')}
+                Inbound handlers: {screenPop.previous_incoming_handlers.join(', ')}
+              </p>
+            )}
+            {screenPop.previous_outgoing_handlers?.length > 0 && (
+              <p className="text-[11px] text-slate-500">
+                Outbound handlers: {screenPop.previous_outgoing_handlers.join(', ')}
               </p>
             )}
             {screenPop.recent_call_summary && (
@@ -195,6 +200,25 @@ export function CallerScreenPop() {
               <p className="border-t border-slate-200 pt-1.5 text-[11px] text-slate-600 line-clamp-2">
                 {screenPop.notes}
               </p>
+            )}
+            {screenPop.recent_activities?.length > 0 && (
+              <div className="space-y-1 border-t border-slate-200 pt-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  Pipeline History
+                </p>
+                {screenPop.recent_activities.slice(0, 3).map((act) => (
+                  <div key={act.id} className="text-[11px] text-slate-600">
+                    <span className="font-medium text-slate-800">
+                      {act.activity_type}:
+                    </span>{' '}
+                    <span>{act.description}</span>
+                    <span className="block text-[10px] text-slate-400">
+                      {act.performed_by_name ? `${act.performed_by_name} • ` : ''}
+                      {new Date(act.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
