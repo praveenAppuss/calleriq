@@ -11,9 +11,6 @@ vi.mock('../services/api', () => ({
   apiClient: {
     get: vi.fn(() => Promise.resolve({ data: { results: [], count: 0 } })),
   },
-  gatewayClient: {
-    post: vi.fn(() => Promise.resolve({ data: { django: { call_log_id: 'c1' } } })),
-  },
 }));
 
 function renderConsole(callsOverrides = {}) {
@@ -50,13 +47,16 @@ function renderConsole(callsOverrides = {}) {
 }
 
 describe('CallConsolePage', () => {
-  it('renders mock calling mode badge, presets, and history tabs', () => {
+  it('focuses on rep operations without simulator controls', () => {
     renderConsole();
-    expect(screen.getByText('Mock Calling Mode')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^call$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /simulate incoming/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /rejected/i })).toBeInTheDocument();
     expect(screen.getByText(/no active call/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /rejected/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /simulate incoming/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^call$/i })
+    ).not.toBeInTheDocument();
   });
 
   it('shows Accept and Reject controls for ringing incoming unknown caller', () => {
@@ -89,7 +89,7 @@ describe('CallConsolePage', () => {
         matched: true,
         can_view_lead: true,
         lead_id: 'lead-1',
-        caller_name: 'Demo Lead 01',
+        caller_name: 'Existing Lead',
         phone_number: '+919876500101',
         call: {
           id: 'c1',

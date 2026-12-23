@@ -3,14 +3,12 @@ import {
   AlertCircle,
   ArrowUpRight,
   Clock,
-  Headphones,
   Loader2,
   Mail,
   MapPin,
   PhoneCall,
-  PhoneIncoming,
   PhoneOff,
-  PhoneOutgoing,
+  Radio,
   UserCheck,
   UserPlus,
   XCircle,
@@ -19,13 +17,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
-import { apiClient, gatewayClient } from '../services/api';
+import { apiClient } from '../services/api';
 import {
   dismissScreenPop,
   fetchCallHistory,
   handleCallClaimed,
   handleCallEnded,
-  receiveCallEvent,
 } from '../store/callsSlice';
 
 const HISTORY_TABS = [
@@ -58,9 +55,8 @@ export function CallConsolePage() {
   const { activeScreenPop, wsStatus, history, historyLoading, historyError } =
     useSelector((state) => state.calls);
 
-  const [dbLeads, setDbLeads] = useState([]);
-  const [selectedLeadId, setSelectedLeadId] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const canUseSimulator = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+
   const [isAvailable, setIsAvailable] = useState(
     user?.is_available !== undefined ? Boolean(user.is_available) : true
   );
@@ -88,27 +84,6 @@ export function CallConsolePage() {
   }, [activeTab, loadHistory]);
 
   useEffect(() => {
-    let active = true;
-    apiClient
-      .get('/calls/simulator/leads/')
-      .then(({ data }) => {
-        if (!active) return;
-        const rows = data.leads || [];
-        setDbLeads(rows);
-        if (rows.length > 0 && !phoneNumber) {
-          setSelectedLeadId(rows[0].id);
-          setPhoneNumber(rows[0].phone_number);
-        }
-      })
-      .catch(() => {
-        if (active) setDbLeads([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!isConnected) {
       if (!isRinging) setElapsedSeconds(0);
       return undefined;
@@ -118,12 +93,6 @@ export function CallConsolePage() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [isConnected, isRinging]);
-
-  function handleLeadSelection(leadId) {
-    setSelectedLeadId(leadId);
-    const match = dbLeads.find((l) => l.id === leadId);
-    if (match) setPhoneNumber(match.phone_number);
-  }
 
   async function toggleAvailability() {
     const next = !isAvailable;
@@ -138,60 +107,6 @@ export function CallConsolePage() {
         err.response?.data?.error?.message ||
           'Unable to update availability status.'
       );
-    }
-  }
-
-  async function triggerMockCall(direction) {
-    const cleaned = phoneNumber.trim();
-    if (!cleaned) {
-      setError('Select a database lead or enter an unknown phone number.');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    setElapsedSeconds(0);
-    const callId = `console-${Date.now()}`;
-    const endpoint =
-      direction === 'OUTBOUND'
-        ? '/webhooks/mock/outgoing/'
-        : '/webhooks/mock/incoming/';
-    try {
-      const { data } = await gatewayClient.post(endpoint, {
-        call_id: callId,
-        phone_number: cleaned,
-        representative_email: user?.email,
-        metadata: { source: 'sales_call_console' },
-      });
-      const callObj = {
-        id: data.django?.call_log_id,
-        provider: 'mock',
-        provider_call_id: callId,
-        direction,
-        status: 'RINGING',
-        routing_stage: data.django?.routing_stage || 'PRIMARY',
-      };
-      try {
-        const lookup = await apiClient.get('/calls/screen-pop/lookup/', {
-          params: { phone: cleaned },
-        });
-        dispatch(
-          receiveCallEvent({
-            event_type:
-              direction === 'OUTBOUND' ? 'outgoing_call' : 'incoming_call',
-            screen_pop: { ...lookup.data, call: callObj },
-          })
-        );
-      } catch {
-        // Fallback to WebSocket payload.
-      }
-      loadHistory(activeTab);
-    } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-          'Unable to reach FastAPI mock call gateway (port 8001).'
-      );
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -258,8 +173,8 @@ export function CallConsolePage() {
             Sales Call Console
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Database-driven caller identification and smart routing connected to
-            PostgreSQL &amp; Redis Channels.
+            Receive routed incoming calls, inspect identified customer context,
+            and manage live call status in real time.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -279,10 +194,18 @@ export function CallConsolePage() {
             />
             {isAvailable ? 'Available' : 'Unavailable'}
           </button>
-          <Badge tone="warning">Mock Calling Mode</Badge>
           <Badge tone={wsStatus === 'connected' ? 'success' : 'neutral'}>
             WS: {wsStatus}
           </Badge>
+          {canUseSimulator && (
+            <Link
+              to="/simulator"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Radio className="h-3.5 w-3.5 text-brand-600" />
+              Open Call Simulator
+            </Link>
+          )}
         </div>
       </div>
 
@@ -297,157 +220,90 @@ export function CallConsolePage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <div className="space-y-6 lg:col-span-3">
-          <Card className="p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <Headphones className="h-4 w-4 text-slate-500" />
-              <h2 className="text-sm font-semibold text-slate-900">
-                Database-Driven Call Simulator
-              </h2>
-            </div>
-
-            {dbLeads.length > 0 && (
-              <div>
-                <label
-                  htmlFor="simulator-lead-select"
-                  className="mb-1 block text-xs font-medium text-slate-600"
-                >
-                  Select an existing PostgreSQL lead (source comes from DB)
-                </label>
-                <select
-                  id="simulator-lead-select"
-                  value={selectedLeadId}
-                  onChange={(e) => handleLeadSelection(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-brand-500 focus:outline-none"
-                >
-                  <option value="">-- Enter unknown number manually --</option>
-                  {dbLeads.map((lead) => (
-                    <option key={lead.id} value={lead.id}>
-                      {lead.full_name} • {lead.phone_number} •{' '}
-                      {lead.pipeline_source || lead.pipeline_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        <Card className="p-5 lg:col-span-3 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Active Call Status
+            </h2>
+            {activeStatus && (
+              <Badge tone={STATUS_TONE[activeStatus] || 'neutral'}>
+                {activeStatus}
+              </Badge>
             )}
+          </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                type="tel"
-                aria-label="Phone number"
-                value={phoneNumber}
-                onChange={(e) => {
-                  setPhoneNumber(e.target.value);
-                  setSelectedLeadId('');
-                }}
-                placeholder="Enter international phone (e.g. +14155559988)"
-                className="h-10 min-w-[210px] flex-1 rounded-lg border border-slate-200 px-3 font-mono text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
-              />
-              <button
-                type="button"
-                disabled={busy || isConnected}
-                onClick={() => triggerMockCall('OUTBOUND')}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-              >
-                <PhoneOutgoing className="h-4 w-4" />
-                <span>Call</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy || isConnected}
-                onClick={() => triggerMockCall('INBOUND')}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <PhoneIncoming className="h-4 w-4" />
-                <span>Simulate Incoming</span>
-              </button>
+          {!activeScreenPop ? (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 py-14 text-center">
+              <PhoneCall className="h-7 w-7 text-slate-300" />
+              <p className="mt-2 text-sm font-medium text-slate-700">
+                No active call
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-slate-500">
+                Incoming calls routed to your account will appear here
+                automatically with caller identification.
+              </p>
             </div>
-          </Card>
-
-          <Card className="p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Active Call Status
-              </h2>
-              {activeStatus && (
-                <Badge tone={STATUS_TONE[activeStatus] || 'neutral'}>
-                  {activeStatus}
-                </Badge>
-              )}
-            </div>
-
-            {!activeScreenPop ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 py-10 text-center">
-                <PhoneCall className="h-7 w-7 text-slate-300" />
-                <p className="mt-2 text-sm font-medium text-slate-700">
-                  No active call
-                </p>
-                <p className="text-xs text-slate-500">
-                  Select a lead or enter an unknown phone number above.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-100 bg-slate-50 p-4">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                      {isInbound ? 'Incoming Call' : 'Outgoing Call'} •{' '}
-                      {activeCall?.routing_stage || 'PRIMARY'}
-                    </p>
-                    <p className="mt-1 text-lg font-semibold text-slate-900">
-                      {activeScreenPop.caller_name}
-                    </p>
-                    <p className="font-mono text-xs text-slate-600">
-                      {activeScreenPop.phone_number}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm font-semibold text-slate-800">
-                    <Clock className="h-4 w-4 text-slate-400" />
-                    <span>{formatDuration(elapsedSeconds)}</span>
-                  </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-100 bg-slate-50 p-4">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    {isInbound ? 'Incoming Call' : 'Outgoing Call'} •{' '}
+                    {activeCall?.routing_stage || 'PRIMARY'}
+                  </p>
+                  <p className="mt-1 text-lg font-semibold text-slate-900">
+                    {activeScreenPop.caller_name}
+                  </p>
+                  <p className="font-mono text-xs text-slate-600">
+                    {activeScreenPop.phone_number}
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {isRinging && isInbound && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleAccept}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                      >
-                        <PhoneCall className="h-4 w-4" />
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleReject}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
-                      >
-                        <XCircle className="h-4 w-4" />
-                        Reject
-                      </button>
-                    </>
-                  )}
+                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm font-semibold text-slate-800">
+                  <Clock className="h-4 w-4 text-slate-400" />
+                  <span>{formatDuration(elapsedSeconds)}</span>
+                </div>
+              </div>
 
-                  {(isConnected || (isRinging && !isInbound)) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {isRinging && isInbound && (
+                  <>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={handleEndCall}
+                      onClick={handleAccept}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <PhoneCall className="h-4 w-4" />
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleReject}
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
                     >
-                      <PhoneOff className="h-4 w-4" />
-                      Hang Up
+                      <XCircle className="h-4 w-4" />
+                      Reject
                     </button>
-                  )}
-                </div>
+                  </>
+                )}
+
+                {(isConnected || (isRinging && !isInbound)) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleEndCall}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    <PhoneOff className="h-4 w-4" />
+                    Hang Up
+                  </button>
+                )}
               </div>
-            )}
-          </Card>
-        </div>
+            </div>
+          )}
+        </Card>
 
         <Card className="p-5 lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between">
@@ -460,8 +316,8 @@ export function CallConsolePage() {
           </div>
 
           {!activeScreenPop ? (
-            <p className="py-10 text-center text-xs text-slate-500">
-              Real PostgreSQL caller context appears here during calls.
+            <p className="py-14 text-center text-xs text-slate-500">
+              Verified CRM caller context appears here during calls.
             </p>
           ) : activeScreenPop.caller_type === 'NEW_CALLER' ? (
             <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">

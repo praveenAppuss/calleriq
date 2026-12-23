@@ -47,7 +47,7 @@ class Stage7CallConsoleTests(TestCase):
     def test_call_rejected_and_terminal_state_guard(self) -> None:
         now = timezone.now().isoformat()
         base = {
-            "provider": "mock",
+            "provider": "twilio",
             "provider_call_id": "s7-rej-001",
             "direction": "inbound",
             "from_number": self.lead.phone_number,

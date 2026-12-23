@@ -62,12 +62,15 @@ class LeadListCreateView(generics.ListCreateAPIView):
         return LeadListSerializer
 
     def get_queryset(self):
-        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_archived=False)
+        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(
+            is_archived=False,
+            is_demo=False,
+        )
         if self.request.query_params.get("include_archived") == "true" and self.request.user.role in {
             UserRole.ADMIN,
             UserRole.MANAGER,
         }:
-            qs = Lead.objects.select_related("pipeline", "assigned_to")
+            qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_demo=False)
         return _scope_leads_for_user(qs, self.request.user)
 
     @extend_schema(summary="List leads (role-scoped)", tags=["Leads"])

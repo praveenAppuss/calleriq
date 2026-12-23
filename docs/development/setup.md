@@ -34,7 +34,7 @@ docker compose ps
 
 > **If Docker is not installed:** You can still run Django locally and execute tests using the explicit opt-in SQLite + in-memory channel fallback documented in Step 3.
 
-## 3. Django Core Backend
+## 3. Django Core Backend (Daphne ASGI)
 
 ```powershell
 cd backend/django_core
@@ -44,22 +44,29 @@ pip install -r requirements/dev.txt
 
 # Standard mode (PostgreSQL + Redis running)
 python manage.py migrate
-python manage.py runserver 8000
+python -m daphne -b 127.0.0.1 -p 8000 config.asgi:application
 
 # Local fallback mode (without Docker)
 $env:DJANGO_USE_SQLITE_FALLBACK="true"
 $env:DJANGO_USE_INMEMORY_CHANNELS="true"
 python manage.py migrate
-python manage.py runserver 8000
+python -m daphne -b 127.0.0.1 -p 8000 config.asgi:application
 ```
+
+> **Important — Restart Daphne After Migrations or Code Changes:** Daphne does not auto-reload like `runserver`. Whenever you pull changes or run `python manage.py migrate`, stop and restart the Daphne process so it never runs stale model code against newly added NOT-NULL columns (which previously caused HTTP 500 `NotNullViolation` on `/api/v1/calls/internal/events/`).
 
 Verify health: `GET http://localhost:8000/api/v1/health/`
 
-Seed safe demo data (development only, repeatable):
+Seed safe demo data (manual development use only — never runs automatically on startup):
 
 ```powershell
 python manage.py seed_demo_data
 ```
+
+**Safe Demo Record Cleanup Plan (once genuine accounts/data exist):**
+1. Create a real non-demo `ADMIN` user, real pipelines, and import real leads via `/leads/import`.
+2. Confirm real users can log in and see real leads/pipelines.
+3. Explicitly remove only verified seeded rows inside a transaction (checking foreign-key references first): `provider='demo'` `CallLog` rows, `Demo Lead` `Lead` rows (and their activities), `[DEMO]` `Pipeline` rows, and `demo.*@example.com` `User` rows.
 
 OpenAPI docs: `http://localhost:8000/api/docs/`
 

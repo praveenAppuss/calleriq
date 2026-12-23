@@ -57,6 +57,11 @@ class Lead(models.Model):
     )
     notes = models.TextField(blank=True, default="")
     is_archived = models.BooleanField(default=False, db_index=True)
+    is_demo = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Explicit marker for seeded demo/test leads excluded from operational views.",
+    )
     archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)

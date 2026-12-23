@@ -5,6 +5,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
 import { CallConsolePage } from './pages/CallConsolePage';
 import { CallHistoryPage } from './pages/CallHistoryPage';
+import { CallSimulatorPage } from './pages/CallSimulatorPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LeadDetailPage } from './pages/LeadDetailPage';
 import { LeadsPage } from './pages/LeadsPage';
@@ -38,6 +39,14 @@ export default function App() {
         >
           <Route path="/" element={<DashboardPage />} />
           <Route path="/console" element={<CallConsolePage />} />
+          <Route
+            path="/simulator"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER']}>
+                <CallSimulatorPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/leads" element={<LeadsPage />} />
           <Route path="/leads/:id" element={<LeadDetailPage />} />
           <Route path="/calls" element={<CallHistoryPage />} />

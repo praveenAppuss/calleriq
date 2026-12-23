@@ -136,26 +136,46 @@ class CallEscalateView(APIView):
 
 
 class SimulatorLeadsView(APIView):
-    """GET: Returns real PostgreSQL leads for the database-driven Call Console simulator."""
+    """GET: Returns real PostgreSQL leads (optionally filtered by pipeline) for ADMIN/MANAGER simulator."""
 
     permission_classes = [IsSalesRepOrAbove]
 
     @extend_schema(summary="List database leads for call simulator", tags=["Calls"])
     def get(self, request):
-        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_archived=False)
         if request.user.role == UserRole.SALES_REP:
-            qs = qs.filter(assigned_to=request.user)
+            return Response(
+                {"detail": "Call simulator is restricted to Admin and Manager accounts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        from apps.pipelines.models import Pipeline
+
+        pipelines = [
+            {
+                "id": str(pipeline.id),
+                "name": pipeline.name,
+                "source_type": pipeline.source_type,
+                "is_demo": pipeline.is_demo,
+            }
+            for pipeline in Pipeline.objects.filter(is_active=True).order_by("name")
+        ]
+
+        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_archived=False)
+        pipeline_id = request.query_params.get("pipeline")
+        if pipeline_id:
+            qs = qs.filter(pipeline_id=pipeline_id)
         leads = [
             {
                 "id": str(lead.id),
                 "full_name": lead.full_name,
                 "phone_number": lead.normalized_phone_number,
                 "location": lead.location,
+                "pipeline_id": str(lead.pipeline_id) if lead.pipeline_id else None,
                 "pipeline_name": lead.pipeline.name if lead.pipeline else None,
                 "pipeline_source": lead.pipeline.source_type if lead.pipeline else None,
                 "status": lead.status,
                 "assigned_rep_name": lead.assigned_to.full_name if lead.assigned_to else "Unassigned",
+                "is_demo": lead.is_demo,
             }
-            for lead in qs.order_by("full_name")[:50]
+            for lead in qs.order_by("full_name")[:200]
         ]
-        return Response({"leads": leads}, status=status.HTTP_200_OK)
+        return Response({"leads": leads, "pipelines": pipelines}, status=status.HTTP_200_OK)

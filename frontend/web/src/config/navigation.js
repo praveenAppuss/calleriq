@@ -3,6 +3,7 @@ import {
   Kanban,
   LayoutDashboard,
   PhoneCall,
+  Radio,
   Settings,
   UserCheck,
   Users,
@@ -43,6 +44,13 @@ export const NAV_ITEMS = [
     icon: Kanban,
     section: 'CRM',
     roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
+  },
+  {
+    label: 'Call Simulator',
+    path: '/simulator',
+    icon: Radio,
+    section: 'System',
+    roles: ['ADMIN', 'MANAGER'],
   },
   {
     label: 'Sales Reps',

@@ -105,6 +105,11 @@ class CallLog(models.Model):
     answered_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    is_demo = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Explicit marker for seeded demo/test call logs excluded from operational views.",
+    )
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

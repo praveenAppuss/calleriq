@@ -28,6 +28,11 @@ class Pipeline(models.Model):
         db_index=True,
     )
     is_active = models.BooleanField(default=True, db_index=True)
+    is_demo = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Explicit marker for seeded demo/test pipelines excluded from operational views.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
