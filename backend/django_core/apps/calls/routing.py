@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+from datetime import timedelta
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
@@ -162,6 +164,7 @@ def claim_call_atomically(*, call_id, rep: User) -> tuple[bool, str, CallLog | N
         call_log.representative = rep
         call_log.answered_at = now
         call_log.routing_stage = "CLAIMED"
+        call_log.escalation_due_at = None
         call_log.save(
             update_fields=[
                 "status",
@@ -169,6 +172,7 @@ def claim_call_atomically(*, call_id, rep: User) -> tuple[bool, str, CallLog | N
                 "representative",
                 "answered_at",
                 "routing_stage",
+                "escalation_due_at",
                 "updated_at",
             ]
         )
@@ -194,8 +198,9 @@ def reject_call_atomically(*, call_id, rep: User) -> tuple[bool, str, CallLog | 
         call_log.handled_by = rep
         call_log.ended_at = timezone.now()
         call_log.routing_stage = "UNANSWERED"
+        call_log.escalation_due_at = None
         call_log.save(
-            update_fields=["status", "handled_by", "ended_at", "routing_stage", "updated_at"]
+            update_fields=["status", "handled_by", "ended_at", "routing_stage", "escalation_due_at", "updated_at"]
         )
         _record_terminal_activity(call_log, rep)
         return True, "REJECTED", call_log
@@ -231,17 +236,23 @@ def end_call_atomically(*, call_id, actor: User) -> tuple[bool, str, CallLog | N
                 else CallStatus.CANCELLED
             )
         call_log.ended_at = now
+        call_log.escalation_due_at = None
         if call_log.handled_by_id is None and actor.role == UserRole.SALES_REP:
             call_log.handled_by = actor
         call_log.save(
-            update_fields=["status", "duration_seconds", "ended_at", "handled_by", "updated_at"]
+            update_fields=["status", "duration_seconds", "ended_at", "escalation_due_at", "handled_by", "updated_at"]
         )
         _record_terminal_activity(call_log, actor)
         return True, call_log.status, call_log
 
 
-def escalate_or_miss_call(*, call_id) -> tuple[str, list[User], CallLog | None]:
-    """Escalate an unanswered PRIMARY call to eligible fallback reps, or mark MISSED."""
+def escalate_or_miss_call(*, call_id, now=None, require_due: bool = False) -> tuple[str, list[User], CallLog | None]:
+    """Escalate an unanswered PRIMARY call to eligible fallback reps, or mark MISSED.
+
+    Safe under duplicate/delayed invocations: re-validates RINGING status and
+    optional `escalation_due_at <= now` inside a row-level lock.
+    """
+    current_time = now or timezone.now()
     with transaction.atomic():
         call_log = (
             CallLog.objects.select_for_update(of=("self",))
@@ -253,6 +264,9 @@ def escalate_or_miss_call(*, call_id) -> tuple[str, list[User], CallLog | None]:
             return "NOT_FOUND", [], None
         if call_log.status != CallStatus.RINGING:
             return "NOT_RINGING", [], call_log
+        if require_due:
+            if call_log.escalation_due_at is None or call_log.escalation_due_at > current_time:
+                return "NOT_DUE", [], call_log
 
         already_offered = set(call_log.offered_to_ids or [])
         if call_log.routing_stage == "PRIMARY":
@@ -261,15 +275,94 @@ def escalate_or_miss_call(*, call_id) -> tuple[str, list[User], CallLog | None]:
                 new_ids = list(already_offered | {str(r.id) for r in fallbacks})
                 call_log.offered_to_ids = new_ids
                 call_log.routing_stage = "FALLBACK"
-                call_log.save(update_fields=["offered_to_ids", "routing_stage", "updated_at"])
+                call_log.escalation_due_at = current_time + timedelta(
+                    seconds=call_log.routing_timeout_seconds or get_routing_timeout_seconds()
+                )
+                call_log.save(
+                    update_fields=[
+                        "offered_to_ids",
+                        "routing_stage",
+                        "escalation_due_at",
+                        "updated_at",
+                    ]
+                )
                 return "FALLBACK", fallbacks, call_log
 
         call_log.status = CallStatus.MISSED
         call_log.routing_stage = "UNANSWERED"
-        call_log.ended_at = timezone.now()
-        call_log.save(update_fields=["status", "routing_stage", "ended_at", "updated_at"])
+        call_log.escalation_due_at = None
+        call_log.ended_at = current_time
+        call_log.save(
+            update_fields=[
+                "status",
+                "routing_stage",
+                "escalation_due_at",
+                "ended_at",
+                "updated_at",
+            ]
+        )
         _record_terminal_activity(call_log, None)
         return "MISSED", [], call_log
+
+
+def process_due_escalations(now=None) -> list[dict]:
+    """Process all overdue RINGING calls whose `escalation_due_at <= now`."""
+    from .services import broadcast_call_to_users
+
+    current_time = now or timezone.now()
+    due_ids = list(
+        CallLog.objects.filter(
+            status=CallStatus.RINGING,
+            escalation_due_at__isnull=False,
+            escalation_due_at__lte=current_time,
+        )
+        .order_by("escalation_due_at")
+        .values_list("id", flat=True)
+    )
+
+    results = []
+    for call_id in due_ids:
+        outcome, new_targets, call_log = escalate_or_miss_call(
+            call_id=call_id,
+            now=current_time,
+            require_due=True,
+        )
+        if outcome == "FALLBACK" and call_log is not None:
+            broadcast_call_to_users(
+                normalized_phone=call_log.normalized_phone_number,
+                lead=call_log.lead,
+                call_log=call_log,
+                event_type="incoming_call",
+                target_users=new_targets,
+            )
+            schedule_escalation_check(
+                call_id=call_log.id,
+                delay_seconds=call_log.routing_timeout_seconds or get_routing_timeout_seconds(),
+            )
+        elif outcome == "MISSED" and call_log is not None:
+            broadcast_call_ended(call_log=call_log, final_status="MISSED")
+        results.append({"call_id": str(call_id), "outcome": outcome})
+    return results
+
+
+def schedule_escalation_check(call_id, delay_seconds: int) -> None:
+    """Schedule a daemon timer to trigger escalation check after timeout.
+
+    Safe to run concurrently with the `process_call_escalations` command because
+    `escalate_or_miss_call` verifies both status and `escalation_due_at` under a lock.
+    """
+    if not getattr(settings, "CALL_ESCALATION_AUTO_TIMER", True):
+        return
+
+    def _run():
+        try:
+            process_due_escalations()
+        except Exception:
+            logger.exception("auto_escalation_timer_failed call_id=%s", call_id)
+
+    timer = threading.Timer(max(1, delay_seconds), _run)
+    timer.daemon = True
+    timer.start()
 
 
 def _record_terminal_activity(call_log: CallLog, actor: User | None) -> None:

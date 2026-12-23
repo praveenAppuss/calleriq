@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
@@ -16,7 +16,11 @@ from apps.leads.models import Lead
 from apps.leads.services import lookup_lead_by_phone
 
 from .models import CallDirection, CallEvent, CallLog, CallStatus
-from .routing import get_routing_timeout_seconds, resolve_initial_targets
+from .routing import (
+    get_routing_timeout_seconds,
+    resolve_initial_targets,
+    schedule_escalation_check,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +260,12 @@ def ingest_normalized_call_event(payload: dict) -> dict:
         }
 
     with transaction.atomic():
+        timeout_seconds = get_routing_timeout_seconds()
+        due_at = (
+            occurred_at + timedelta(seconds=timeout_seconds)
+            if direction == CallDirection.INBOUND and new_status == CallStatus.RINGING
+            else None
+        )
         call_log, created = CallLog.objects.get_or_create(
             provider=provider,
             provider_call_id=provider_call_id,
@@ -265,7 +275,8 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                 "representative": primary_rep,
                 "routing_stage": routing_stage,
                 "offered_to_ids": offered_ids,
-                "routing_timeout_seconds": get_routing_timeout_seconds(),
+                "routing_timeout_seconds": timeout_seconds,
+                "escalation_due_at": due_at,
                 "direction": direction,
                 "status": new_status,
                 "started_at": occurred_at,
@@ -358,6 +369,12 @@ def ingest_normalized_call_event(payload: dict) -> dict:
         event_type=event_type,
         target_users=target_reps,
     )
+
+    if created and call_log.escalation_due_at is not None:
+        schedule_escalation_check(
+            call_id=call_log.id,
+            delay_seconds=call_log.routing_timeout_seconds,
+        )
 
     return {
         "duplicate": False,

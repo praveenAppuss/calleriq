@@ -82,6 +82,12 @@ class CallLog(models.Model):
         default=15,
         help_text="Configured timeout before escalating to fallback representatives.",
     )
+    escalation_due_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Server-side deadline for automatic escalation or missed-call transition.",
+    )
     direction = models.CharField(
         max_length=16,
         choices=CallDirection.choices,
