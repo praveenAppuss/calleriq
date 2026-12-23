@@ -23,6 +23,7 @@ class AuthUserSerializer(serializers.ModelSerializer):
             "phone_number",
             "role",
             "is_active",
+            "is_available",
             "date_joined",
         ]
         read_only_fields = fields

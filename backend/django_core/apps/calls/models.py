@@ -59,6 +59,29 @@ class CallLog(models.Model):
         related_name="handled_calls",
         db_index=True,
     )
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="claimed_calls",
+        help_text="Actual representative who accepted/handled the call.",
+    )
+    routing_stage = models.CharField(
+        max_length=20,
+        default="PRIMARY",
+        db_index=True,
+        help_text="Routing state: PRIMARY, FALLBACK, CLAIMED, or UNANSWERED.",
+    )
+    offered_to_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of representative UUID strings offered this call.",
+    )
+    routing_timeout_seconds = models.PositiveIntegerField(
+        default=15,
+        help_text="Configured timeout before escalating to fallback representatives.",
+    )
     direction = models.CharField(
         max_length=16,
         choices=CallDirection.choices,

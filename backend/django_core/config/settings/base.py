@@ -29,6 +29,9 @@ ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 # Shared secret used by FastAPI call_gateway when calling internal Django endpoints.
 INTERNAL_SERVICE_TOKEN = os.getenv("INTERNAL_SERVICE_TOKEN", "")
 
+# Configurable timeout (seconds) before an unanswered incoming call escalates to fallback reps.
+CALL_ROUTING_TIMEOUT_SECONDS = int(os.getenv("CALL_ROUTING_TIMEOUT_SECONDS", "15"))
+
 DJANGO_APPS = [
     "daphne",
     "django.contrib.admin",

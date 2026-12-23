@@ -1,4 +1,4 @@
-"""Call event ingestion, least-privilege screen-pop building, and real-time dispatch."""
+"""Call event ingestion, DB-driven caller ID, smart routing, and real-time dispatch."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from django.utils import timezone
 
 from apps.accounts.models import User, UserRole
 from apps.activities.models import ActivityType, LeadActivity
-from apps.common.services import normalize_phone_number
 from apps.leads.models import Lead
 from apps.leads.services import lookup_lead_by_phone
 
 from .models import CallDirection, CallEvent, CallLog, CallStatus
+from .routing import get_routing_timeout_seconds, resolve_initial_targets
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,6 @@ TERMINAL_STATUSES = {
 
 
 def mask_phone_number(normalized_phone: str) -> str:
-    """Mask middle digits for unauthorized caller identification views."""
     if not normalized_phone or len(normalized_phone) <= 6:
         return "***"
     return f"{normalized_phone[:4]}{'*' * (len(normalized_phone) - 7)}{normalized_phone[-3:]}"
@@ -54,12 +53,7 @@ def build_screen_pop_payload(
     viewer: User | None = None,
     for_supervisor: bool = False,
 ) -> dict:
-    """Build a least-privilege caller screen-pop payload.
-
-    - Unknown caller: `caller_type = "NEW_CALLER"`, no CRM fields leaked.
-    - Authorized viewer (ADMIN, MANAGER, or assigned SALES_REP): full caller card + lead link.
-    - Different SALES_REP: minimal masked identification only (NO notes, NO email, NO lead URL).
-    """
+    """Build a least-privilege caller screen-pop payload backed by real PostgreSQL history."""
     if lead is None:
         return {
             "caller_type": "NEW_CALLER",
@@ -68,12 +62,17 @@ def build_screen_pop_payload(
             "lead_id": None,
             "caller_name": "Unknown Caller",
             "phone_number": normalized_phone,
+            "email": None,
+            "notes": None,
             "location": "",
             "pipeline_name": None,
             "pipeline_source": None,
             "lead_status": None,
             "assigned_rep_name": None,
             "recent_call_summary": None,
+            "incoming_call_count": 0,
+            "outgoing_call_count": 0,
+            "previous_handlers": [],
             "call": _serialize_call_summary(call_log) if call_log else None,
         }
 
@@ -85,19 +84,34 @@ def build_screen_pop_payload(
         )
     )
 
+    incoming_count = 0
+    outgoing_count = 0
+    previous_handlers: list[str] = []
     recent_summary = None
+
     if is_authorized:
-        last_call = (
-            CallLog.objects.filter(lead=lead)
-            .exclude(pk=call_log.pk if call_log else None)
-            .order_by("-started_at")
-            .first()
-        )
+        prior_qs = CallLog.objects.filter(lead=lead).select_related("handled_by", "representative")
+        if call_log is not None:
+            prior_qs = prior_qs.exclude(pk=call_log.pk)
+
+        incoming_count = prior_qs.filter(direction=CallDirection.INBOUND).count()
+        outgoing_count = prior_qs.filter(direction=CallDirection.OUTBOUND).count()
+
+        last_call = prior_qs.order_by("-started_at").first()
         if last_call:
             recent_summary = (
                 f"{last_call.direction} {last_call.status}"
-                + (f" ({last_call.duration_seconds}s)" if last_call.duration_seconds else "")
+                + (f" ({last_call.duration_seconds}s)" if last_call.duration_seconds is not None else "")
             )
+
+        seen_names: set[str] = set()
+        for c in prior_qs.order_by("-started_at")[:20]:
+            rep_obj = c.handled_by or c.representative
+            if rep_obj:
+                name = rep_obj.full_name
+                if name not in seen_names:
+                    seen_names.add(name)
+                    previous_handlers.append(name)
 
     return {
         "caller_type": "KNOWN_LEAD",
@@ -114,6 +128,9 @@ def build_screen_pop_payload(
         "lead_status": lead.status if is_authorized else None,
         "assigned_rep_name": lead.assigned_to.full_name if lead.assigned_to else "Unassigned",
         "recent_call_summary": recent_summary,
+        "incoming_call_count": incoming_count,
+        "outgoing_call_count": outgoing_count,
+        "previous_handlers": previous_handlers,
         "call": _serialize_call_summary(call_log) if call_log else None,
     }
 
@@ -125,6 +142,11 @@ def _serialize_call_summary(call_log: CallLog) -> dict:
         "provider_call_id": call_log.provider_call_id,
         "direction": call_log.direction,
         "status": call_log.status,
+        "routing_stage": call_log.routing_stage,
+        "routing_timeout_seconds": call_log.routing_timeout_seconds,
+        "offered_to_ids": call_log.offered_to_ids or [],
+        "handled_by_id": str(call_log.handled_by_id) if call_log.handled_by_id else None,
+        "handled_by_name": call_log.handled_by.full_name if call_log.handled_by_id else None,
         "started_at": call_log.started_at.isoformat(),
         "answered_at": call_log.answered_at.isoformat() if call_log.answered_at else None,
         "ended_at": call_log.ended_at.isoformat() if call_log.ended_at else None,
@@ -132,12 +154,13 @@ def _serialize_call_summary(call_log: CallLog) -> dict:
     }
 
 
-def _broadcast_screen_pop(
+def broadcast_call_to_users(
     *,
     normalized_phone: str,
     lead: Lead | None,
     call_log: CallLog,
     event_type: str,
+    target_users: list[User],
 ) -> None:
     """Send scoped real-time screen-pop messages via Redis Channels."""
     channel_layer = get_channel_layer()
@@ -156,12 +179,8 @@ def _broadcast_screen_pop(
     }
 
     try:
-        # Admins and Managers receive full authorized event in crm_supervisors group.
         async_to_sync(channel_layer.group_send)("crm_supervisors", supervisor_payload)
-
-        # Representative receives scoped payload ONLY for their own channel group.
-        target_rep = call_log.representative
-        if target_rep is not None:
+        for target_rep in target_users:
             rep_payload = {
                 "type": "call.event",
                 "event_type": event_type,
@@ -180,7 +199,7 @@ def _broadcast_screen_pop(
 
 
 def ingest_normalized_call_event(payload: dict) -> dict:
-    """Persist, deduplicate, identify caller, log activity, and broadcast a call event."""
+    """Persist, deduplicate, identify caller from PostgreSQL, smart-route, and broadcast."""
     provider = payload["provider"].strip().lower()
     provider_event_id = payload["provider_event_id"].strip()
     provider_call_id = payload["provider_call_id"].strip()
@@ -195,7 +214,6 @@ def ingest_normalized_call_event(payload: dict) -> dict:
     duration_seconds = payload.get("duration_seconds")
     metadata = payload.get("metadata") or {}
 
-    # External phone is caller for inbound calls, recipient for outbound calls.
     external_raw = (
         payload["from_number"]
         if direction == CallDirection.INBOUND
@@ -203,17 +221,27 @@ def ingest_normalized_call_event(payload: dict) -> dict:
     )
     normalized_phone, lead = lookup_lead_by_phone(external_raw)
 
-    # Resolve target representative from email if provided, else fallback to lead owner.
-    representative = None
+    preferred_rep = None
     rep_email = (payload.get("representative_email") or "").strip().lower()
     if rep_email:
-        representative = User.objects.filter(email=rep_email, is_active=True).first()
-    if representative is None and lead is not None and lead.assigned_to_id:
-        representative = lead.assigned_to
+        preferred_rep = User.objects.filter(email=rep_email, is_active=True).first()
 
+    # Smart routing: Priority 1 assigned available rep; Priority 2 fallback available reps.
+    routing_stage = "PRIMARY"
+    target_reps: list[User] = []
+    if direction == CallDirection.INBOUND and event_type == "incoming_call":
+        routing_stage, target_reps = resolve_initial_targets(lead=lead, preferred_rep=preferred_rep)
+    elif preferred_rep is not None:
+        target_reps = [preferred_rep]
+    elif lead is not None and lead.assigned_to_id:
+        target_reps = [lead.assigned_to]
+
+    offered_ids = [str(r.id) for r in target_reps]
+    primary_rep = target_reps[0] if len(target_reps) == 1 else (
+        lead.assigned_to if lead and lead.assigned_to_id else preferred_rep
+    )
     new_status = EVENT_TYPE_TO_STATUS.get(event_type, CallStatus.RINGING)
 
-    # Fast deduplication check before entering write transaction.
     existing_event = CallEvent.objects.select_related("call_log").filter(
         provider=provider, provider_event_id=provider_event_id
     ).first()
@@ -234,18 +262,20 @@ def ingest_normalized_call_event(payload: dict) -> dict:
             defaults={
                 "lead": lead,
                 "phone_number": normalized_phone,
-                "representative": representative,
+                "representative": primary_rep,
+                "routing_stage": routing_stage,
+                "offered_to_ids": offered_ids,
+                "routing_timeout_seconds": get_routing_timeout_seconds(),
                 "direction": direction,
                 "status": new_status,
                 "started_at": occurred_at,
                 "answered_at": occurred_at if new_status == CallStatus.ANSWERED else None,
-                "ended_at": occurred_at if new_status in {CallStatus.COMPLETED, CallStatus.FAILED} else None,
+                "ended_at": occurred_at if new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.REJECTED} else None,
                 "duration_seconds": duration_seconds,
                 "metadata": metadata,
             },
         )
         if not created:
-            # Prevent terminal call states from reverting back to RINGING/ANSWERED.
             if call_log.status in TERMINAL_STATUSES and new_status not in TERMINAL_STATUSES:
                 return {
                     "duplicate": False,
@@ -259,10 +289,13 @@ def ingest_normalized_call_event(payload: dict) -> dict:
             call_log.status = new_status
             if lead and call_log.lead_id is None:
                 call_log.lead = lead
-            if representative and call_log.representative_id is None:
-                call_log.representative = representative
-            if new_status == CallStatus.ANSWERED and call_log.answered_at is None:
-                call_log.answered_at = occurred_at
+            if primary_rep and call_log.representative_id is None:
+                call_log.representative = primary_rep
+            if new_status == CallStatus.ANSWERED:
+                if call_log.answered_at is None:
+                    call_log.answered_at = occurred_at
+                if preferred_rep and call_log.handled_by_id is None:
+                    call_log.handled_by = preferred_rep
             if new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.REJECTED}:
                 call_log.ended_at = occurred_at
             if duration_seconds is not None:
@@ -272,6 +305,9 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                 merged.update(metadata)
                 call_log.metadata = merged
             call_log.save()
+            # On updates, notify whoever was offered / handles the call.
+            if not target_reps and call_log.offered_to_ids:
+                target_reps = list(User.objects.filter(id__in=call_log.offered_to_ids))
 
         try:
             CallEvent.objects.create(
@@ -292,8 +328,12 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                 "normalized_phone_number": call_log.normalized_phone_number,
             }
 
-        # Record a single non-duplicate CALL activity on terminal lifecycle events.
-        if lead is not None and new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.MISSED, CallStatus.REJECTED}:
+        if lead is not None and new_status in {
+            CallStatus.COMPLETED,
+            CallStatus.FAILED,
+            CallStatus.MISSED,
+            CallStatus.REJECTED,
+        }:
             marker = f"[call:{provider}:{provider_call_id}:{new_status}]"
             if not LeadActivity.objects.filter(
                 lead=lead, activity_type=ActivityType.CALL, description__contains=marker
@@ -308,14 +348,15 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                         f"{call_log.direction} call {new_status}{duration_label} "
                         f"via {provider} {marker}"
                     ),
-                    performed_by=representative,
+                    performed_by=call_log.handled_by or call_log.representative,
                 )
 
-    _broadcast_screen_pop(
+    broadcast_call_to_users(
         normalized_phone=normalized_phone,
         lead=lead,
         call_log=call_log,
         event_type=event_type,
+        target_users=target_reps,
     )
 
     return {
@@ -323,7 +364,9 @@ def ingest_normalized_call_event(payload: dict) -> dict:
         "provider_event_id": provider_event_id,
         "call_log_id": str(call_log.id),
         "call_status": call_log.status,
+        "routing_stage": call_log.routing_stage,
+        "offered_to_ids": call_log.offered_to_ids,
         "caller_type": "KNOWN_LEAD" if lead else "NEW_CALLER",
         "normalized_phone_number": normalized_phone,
-        "representative_id": str(representative.id) if representative else None,
+        "representative_id": str(call_log.representative_id) if call_log.representative_id else None,
     }
