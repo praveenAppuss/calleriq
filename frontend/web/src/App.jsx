@@ -8,7 +8,6 @@ import { CallHistoryPage } from './pages/CallHistoryPage';
 import { CallSimulatorPage } from './pages/CallSimulatorPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LeadDetailPage } from './pages/LeadDetailPage';
-import { LeadImportPage } from './pages/LeadImportPage';
 import { LeadsPage } from './pages/LeadsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PipelinesPage } from './pages/PipelinesPage';
@@ -49,14 +48,6 @@ export default function App() {
             }
           />
           <Route path="/leads" element={<LeadsPage />} />
-          <Route
-            path="/leads/import"
-            element={
-              <ProtectedRoute allowedRoles={['ADMIN']}>
-                <LeadImportPage />
-              </ProtectedRoute>
-            }
-          />
           <Route path="/leads/:id" element={<LeadDetailPage />} />
           <Route path="/calls" element={<CallHistoryPage />} />
           <Route path="/pipelines" element={<PipelinesPage />} />

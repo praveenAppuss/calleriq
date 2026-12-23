@@ -34,34 +34,16 @@ export function CallSimulatorPage() {
 
   useEffect(() => {
     let active = true;
-    setLoadingPipelines(true);
-    apiClient
-      .get('/pipelines/', { params: { page_size: 100 } })
-      .then(({ data }) => {
-        if (!active) return;
-        const rows = Array.isArray(data) ? data : data.results || [];
-        setPipelines(rows);
-      })
-      .catch(() => {
-        if (active) setPipelines([]);
-      })
-      .finally(() => {
-        if (active) setLoadingPipelines(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
     setLoadingLeads(true);
+    setLoadingPipelines(true);
     const params = pipelineFilter ? { pipeline: pipelineFilter } : {};
     apiClient
       .get('/calls/simulator/leads/', { params })
       .then(({ data }) => {
         if (!active) return;
         const rows = data.leads || [];
+        const pipeRows = data.pipelines || [];
+        setPipelines(pipeRows);
         setLeads(rows);
         setSelectedLeadId((prev) =>
           rows.some((lead) => lead.id === prev) ? prev : rows[0]?.id || ''
@@ -77,7 +59,10 @@ export function CallSimulatorPage() {
         );
       })
       .finally(() => {
-        if (active) setLoadingLeads(false);
+        if (active) {
+          setLoadingLeads(false);
+          setLoadingPipelines(false);
+        }
       });
     return () => {
       active = false;
@@ -332,7 +317,12 @@ export function CallSimulatorPage() {
                     <p className="text-sm font-semibold text-slate-900">
                       {selectedLead.full_name}
                     </p>
-                    <Badge tone="info">{selectedLead.status}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {selectedLead.is_demo && (
+                        <Badge tone="warning">Demo</Badge>
+                      )}
+                      <Badge tone="info">{selectedLead.status}</Badge>
+                    </div>
                   </div>
                   <p className="font-mono text-slate-600">
                     {selectedLead.phone_number}

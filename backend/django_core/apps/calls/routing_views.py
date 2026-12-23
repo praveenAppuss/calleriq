@@ -147,10 +147,19 @@ class SimulatorLeadsView(APIView):
                 {"detail": "Call simulator is restricted to Admin and Manager accounts."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(
-            is_archived=False,
-            is_demo=False,
-        )
+        from apps.pipelines.models import Pipeline
+
+        pipelines = [
+            {
+                "id": str(pipeline.id),
+                "name": pipeline.name,
+                "source_type": pipeline.source_type,
+                "is_demo": pipeline.is_demo,
+            }
+            for pipeline in Pipeline.objects.filter(is_active=True).order_by("name")
+        ]
+
+        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_archived=False)
         pipeline_id = request.query_params.get("pipeline")
         if pipeline_id:
             qs = qs.filter(pipeline_id=pipeline_id)
@@ -165,7 +174,8 @@ class SimulatorLeadsView(APIView):
                 "pipeline_source": lead.pipeline.source_type if lead.pipeline else None,
                 "status": lead.status,
                 "assigned_rep_name": lead.assigned_to.full_name if lead.assigned_to else "Unassigned",
+                "is_demo": lead.is_demo,
             }
             for lead in qs.order_by("full_name")[:200]
         ]
-        return Response({"leads": leads}, status=status.HTTP_200_OK)
+        return Response({"leads": leads, "pipelines": pipelines}, status=status.HTTP_200_OK)

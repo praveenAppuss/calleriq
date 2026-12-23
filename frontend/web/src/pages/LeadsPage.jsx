@@ -6,7 +6,6 @@ import {
   Loader2,
   Plus,
   Search,
-  Upload,
   Users,
 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -83,28 +82,17 @@ export function LeadsPage() {
             {count} {count === 1 ? 'lead' : 'leads'} in your authorized workspace.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {user?.role === 'ADMIN' && (
-            <Link
-              to="/leads/import"
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Upload className="h-4 w-4" />
-              <span>Import CSV</span>
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setFeedback('');
-              setModalOpen(true);
-            }}
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New lead</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setFeedback('');
+            setModalOpen(true);
+          }}
+          className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          <Plus className="h-4 w-4" />
+          <span>New lead</span>
+        </button>
       </div>
 
       {feedback && (

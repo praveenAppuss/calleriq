@@ -67,6 +67,9 @@ describe('CallSimulatorPage', () => {
       if (url === '/calls/simulator/leads/') {
         return Promise.resolve({
           data: {
+            pipelines: [
+              { id: 'pipe-1', name: 'Webinar Intake', source_type: 'WEBINAR', is_demo: true },
+            ],
             leads: [
               {
                 id: 'lead-1',
@@ -78,6 +81,7 @@ describe('CallSimulatorPage', () => {
                 status: 'NEW',
                 assigned_rep_name: 'Rep One',
                 location: 'Kochi',
+                is_demo: true,
               },
             ],
           },

@@ -1,136 +1,51 @@
-"""Stage 10 tests: Admin-only CSV lead import and HTTP 500 call-ingestion regression."""
+"""Stage 10 tests: dummy data seeding, operational isolation, simulator classification & HTTP 500 regression."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from django.conf import settings
-from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User, UserRole
 from apps.activities.models import ActivityType, LeadActivity
-from apps.calls.models import CallLog
+from apps.calls.models import CallDirection, CallLog
 from apps.pipelines.models import Pipeline, PipelineSourceType
 
 from .models import Lead
 
 
-class Stage10LeadImportTests(APITestCase):
-    def setUp(self):
-        self.admin = User.objects.create_user(
-            username="s10admin",
-            email="s10.admin@example.com",
-            password="StrongPassword!123",
-            role=UserRole.ADMIN,
-        )
-        self.manager = User.objects.create_user(
-            username="s10manager",
-            email="s10.manager@example.com",
-            password="StrongPassword!123",
-            role=UserRole.MANAGER,
-        )
-        self.rep = User.objects.create_user(
-            username="s10rep",
-            email="s10.rep@example.com",
-            password="StrongPassword!123",
-            role=UserRole.SALES_REP,
-            is_available=True,
-        )
-        self.pipeline = Pipeline.objects.create(
-            name="Webinar Intake",
-            source_type=PipelineSourceType.WEBINAR,
-            is_active=True,
-        )
-        self.existing_lead = Lead.objects.create(
-            full_name="Existing Customer",
-            phone_number="+919876500900",
-            email="existing@example.com",
-            pipeline=self.pipeline,
-            assigned_to=self.rep,
-        )
+@override_settings(DEBUG=True)
+class Stage10DemoSeedCommandTests(APITestCase):
+    def test_seed_demo_data_is_repeatable_and_marks_all_demo(self):
+        call_command("seed_demo_data")
+        first_leads = Lead.objects.filter(is_demo=True).count()
+        first_pipelines = Pipeline.objects.filter(is_demo=True).count()
+        first_calls = CallLog.objects.filter(provider="demo", is_demo=True).count()
 
-    def _csv_file(self, content: str, name: str = "leads.csv") -> SimpleUploadedFile:
-        return SimpleUploadedFile(
-            name=name,
-            content=content.encode("utf-8"),
-            content_type="text/csv",
-        )
-
-    def test_preview_and_commit_csv_import(self):
-        csv_text = "\n".join(
-            [
-                "full_name,phone_number,email,location,pipeline,assigned_to,notes",
-                "Alice Prospect,+919876500901,alice@example.com,Bengaluru,Webinar Intake,s10.rep@example.com,From webinar",
-                "Duplicate Lead,+91 98765 00900,dup@example.com,Mumbai,Webinar Intake,,Should skip",
-                "In-File Dup,+919876500901,dup2@example.com,Delhi,Webinar Intake,,Should skip in file",
-                "Bad Phone,12345,bad@example.com,Pune,Webinar Intake,,Invalid phone",
-                "Bad Pipeline,+919876500902,bp@example.com,Chennai,Missing Pipeline,,Missing pipeline",
-            ]
-        )
-
-        self.client.force_authenticate(user=self.admin)
-
-        preview_res = self.client.post(
-            reverse("leads:lead-import-preview"),
-            {"file": self._csv_file(csv_text)},
-            format="multipart",
-        )
-        self.assertEqual(preview_res.status_code, status.HTTP_200_OK)
-        summary = preview_res.data["summary"]
-        self.assertEqual(summary["total_rows"], 5)
-        self.assertEqual(summary["ready_to_import"], 1)
-        self.assertEqual(summary["skipped_duplicates"], 2)
-        self.assertEqual(summary["failed_validation"], 2)
-        # Preview must not mutate database.
-        self.assertEqual(Lead.objects.count(), 1)
-
-        commit_res = self.client.post(
-            reverse("leads:lead-import"),
-            {"file": self._csv_file(csv_text)},
-            format="multipart",
-        )
-        self.assertEqual(commit_res.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(commit_res.data["created"], 1)
-        self.assertEqual(commit_res.data["skipped_duplicates"], 2)
-        self.assertEqual(commit_res.data["failed"], 2)
-
-        self.assertEqual(Lead.objects.count(), 2)
-        # Existing lead must NOT be overwritten.
-        self.existing_lead.refresh_from_db()
-        self.assertEqual(self.existing_lead.full_name, "Existing Customer")
-        self.assertEqual(self.existing_lead.email, "existing@example.com")
-
-        imported = Lead.objects.get(normalized_phone_number="+919876500901")
-        self.assertEqual(imported.full_name, "Alice Prospect")
-        self.assertEqual(imported.assigned_to, self.rep)
+        self.assertEqual(first_leads, 72)
+        self.assertEqual(first_pipelines, 6)
+        self.assertGreaterEqual(first_calls, 110)
         self.assertTrue(
-            LeadActivity.objects.filter(
-                lead=imported,
-                activity_type=ActivityType.NOTE,
-                performed_by=self.admin,
-            ).exists()
+            CallLog.objects.filter(is_demo=True, direction=CallDirection.INBOUND).exists()
         )
+        self.assertTrue(
+            CallLog.objects.filter(is_demo=True, direction=CallDirection.OUTBOUND).exists()
+        )
+        # No genuine operational records should be created by the demo seeder.
+        self.assertEqual(Lead.objects.filter(is_demo=False).count(), 0)
+        self.assertEqual(Pipeline.objects.filter(is_demo=False).count(), 0)
+        self.assertEqual(CallLog.objects.filter(is_demo=False).count(), 0)
 
-    def test_non_admin_forbidden_from_csv_import(self):
-        csv_text = "full_name,phone_number,pipeline\nTest,+919876500909,Webinar Intake"
-        for user in (self.manager, self.rep):
-            self.client.force_authenticate(user=user)
-            preview_res = self.client.post(
-                reverse("leads:lead-import-preview"),
-                {"file": self._csv_file(csv_text)},
-                format="multipart",
-            )
-            self.assertEqual(preview_res.status_code, status.HTTP_403_FORBIDDEN)
-
-            commit_res = self.client.post(
-                reverse("leads:lead-import"),
-                {"file": self._csv_file(csv_text)},
-                format="multipart",
-            )
-            self.assertEqual(commit_res.status_code, status.HTTP_403_FORBIDDEN)
+        # Rerunning must be idempotent (zero duplicates).
+        call_command("seed_demo_data")
+        self.assertEqual(Lead.objects.filter(is_demo=True).count(), first_leads)
+        self.assertEqual(Pipeline.objects.filter(is_demo=True).count(), first_pipelines)
+        self.assertEqual(CallLog.objects.filter(provider="demo", is_demo=True).count(), first_calls)
 
 
 class Stage10InternalEventIngestionRegressionTests(APITestCase):
@@ -180,10 +95,11 @@ class Stage10InternalEventIngestionRegressionTests(APITestCase):
         self.assertIsNotNone(call.routing_timeout_seconds)
         self.assertEqual(call.lead_id, self.lead.id)
         self.assertIn(str(self.rep.id), call.offered_to_ids)
+        self.assertTrue(call.is_demo)
 
 
 class Stage10DemoDataSeparationTests(APITestCase):
-    """Confirms is_demo=True records are excluded from normal operational screens."""
+    """Confirms is_demo=True records are excluded from operational views but usable in simulator."""
 
     def setUp(self):
         self.admin = User.objects.create_user(
@@ -238,14 +154,13 @@ class Stage10DemoDataSeparationTests(APITestCase):
             phone_number=self.real_lead.phone_number,
             direction="INBOUND",
             status="COMPLETED",
-            provider="mock",
+            provider="twilio",
             provider_call_id="sep-real-call-1",
             started_at=now,
             is_demo=False,
         )
 
     def test_operational_endpoints_exclude_demo_and_keep_genuine_records(self):
-        # Demo admin account itself must still be able to authenticate.
         self.client.force_authenticate(user=self.admin)
 
         leads_res = self.client.get(reverse("leads:lead-list"))
@@ -264,10 +179,12 @@ class Stage10DemoDataSeparationTests(APITestCase):
         self.assertEqual(calls_res.data["count"], 1)
         self.assertEqual(calls_res.data["results"][0]["provider_call_id"], "sep-real-call-1")
 
+        # Simulator endpoint exposes both demo and genuine customers/pipelines for testing.
         sim_res = self.client.get(reverse("calls:simulator-leads"))
         self.assertEqual(sim_res.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(sim_res.data["leads"]), 1)
-        self.assertEqual(sim_res.data["leads"][0]["full_name"], "Genuine Buyer")
+        sim_names = {row["full_name"] for row in sim_res.data["leads"]}
+        self.assertEqual(sim_names, {"Demo Sample Lead", "Genuine Buyer"})
+        self.assertEqual(len(sim_res.data["pipelines"]), 2)
 
         dash_res = self.client.get(reverse("common:dashboard-summary"))
         self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
@@ -298,9 +215,6 @@ class Stage10DemoDataSeparationTests(APITestCase):
         pipes_res = self.client.get(reverse("pipelines:pipeline-list"))
         self.assertEqual(pipes_res.data["count"], 0)
         self.assertEqual(pipes_res.data["results"], [])
-
-        sim_res = self.client.get(reverse("calls:simulator-leads"))
-        self.assertEqual(sim_res.data["leads"], [])
 
 
 class Stage10SimulatorClassificationTests(APITestCase):
@@ -353,22 +267,18 @@ class Stage10SimulatorClassificationTests(APITestCase):
         )
 
     def test_mock_known_and_unknown_calls_marked_demo_while_real_provider_visible(self):
-        # 1) Mock call matching genuine lead -> is_demo=True
         r_known = self._ingest("mock", "cls-mock-known", "cls-e1", self.lead.phone_number)
         self.assertEqual(r_known.status_code, status.HTTP_200_OK)
         self.assertTrue(CallLog.objects.get(provider_call_id="cls-mock-known").is_demo)
 
-        # 2) Mock call from unknown number -> is_demo=True
         r_unknown = self._ingest("mock", "cls-mock-unknown", "cls-e2", "+14155559988")
         self.assertEqual(r_unknown.status_code, status.HTTP_200_OK)
         self.assertTrue(CallLog.objects.get(provider_call_id="cls-mock-unknown").is_demo)
 
-        # 3) Real provider call -> is_demo=False
         r_real = self._ingest("twilio", "cls-real-1", "cls-e3", self.lead.phone_number)
         self.assertEqual(r_real.status_code, status.HTTP_200_OK)
         self.assertFalse(CallLog.objects.get(provider_call_id="cls-real-1").is_demo)
 
-        # Operational APIs exclude mock calls and include only the real provider call.
         self.client.force_authenticate(user=self.admin)
         calls_res = self.client.get(reverse("calls:call-list"))
         self.assertEqual(calls_res.status_code, status.HTTP_200_OK)
@@ -378,5 +288,3 @@ class Stage10SimulatorClassificationTests(APITestCase):
         dash_res = self.client.get(reverse("common:dashboard-summary"))
         self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
         self.assertEqual(dash_res.data["total_calls"], 1)
-
-

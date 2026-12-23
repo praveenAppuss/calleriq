@@ -5,7 +5,6 @@ import {
   PhoneCall,
   Radio,
   Settings,
-  Upload,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -38,13 +37,6 @@ export const NAV_ITEMS = [
     icon: PhoneCall,
     section: 'CRM',
     roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
-  },
-  {
-    label: 'Import Leads',
-    path: '/leads/import',
-    icon: Upload,
-    section: 'CRM',
-    roles: ['ADMIN'],
   },
   {
     label: 'Pipelines',
