@@ -3,7 +3,9 @@ import {
   Kanban,
   LayoutDashboard,
   PhoneCall,
+  Radio,
   Settings,
+  Upload,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -38,11 +40,25 @@ export const NAV_ITEMS = [
     roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
   },
   {
+    label: 'Import Leads',
+    path: '/leads/import',
+    icon: Upload,
+    section: 'CRM',
+    roles: ['ADMIN'],
+  },
+  {
     label: 'Pipelines',
     path: '/pipelines',
     icon: Kanban,
     section: 'CRM',
     roles: ['ADMIN', 'MANAGER', 'SALES_REP'],
+  },
+  {
+    label: 'Call Simulator',
+    path: '/simulator',
+    icon: Radio,
+    section: 'System',
+    roles: ['ADMIN', 'MANAGER'],
   },
   {
     label: 'Sales Reps',
