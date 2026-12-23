@@ -80,9 +80,10 @@ describe('CallConsolePage', () => {
     expect(screen.getByText('NEW')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^accept$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^reject$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create lead/i })).toBeInTheDocument();
   });
 
-  it('shows Hang Up button when call is connected', () => {
+  it('shows Hang Up button and full customer context when call is connected', () => {
     renderConsole({
       activeScreenPop: {
         caller_type: 'KNOWN_LEAD',
@@ -91,6 +92,13 @@ describe('CallConsolePage', () => {
         lead_id: 'lead-1',
         caller_name: 'Existing Lead',
         phone_number: '+919876500101',
+        location: 'Kochi, IN',
+        pipeline_name: 'Webinar Signups',
+        pipeline_source: 'WEBINAR',
+        notes: 'Enquired about batch timings.',
+        incoming_call_count: 3,
+        outgoing_call_count: 2,
+        previous_handlers: ['Rahul One', 'Priya Two'],
         call: {
           id: 'c1',
           provider: 'mock',
@@ -102,5 +110,9 @@ describe('CallConsolePage', () => {
     });
     expect(screen.getByRole('button', { name: /hang up/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open lead profile/i })).toBeInTheDocument();
+    expect(screen.getByText('Enquired about batch timings.')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getByText(/Rahul One, Priya Two/)).toBeInTheDocument();
   });
 });
