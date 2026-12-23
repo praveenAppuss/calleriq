@@ -20,6 +20,7 @@ import {
   handleCallEnded,
 } from '../../store/callsSlice';
 import { Badge } from '../ui/Badge';
+import { CreateLeadFromCallModal } from './CreateLeadFromCallModal';
 
 const STATUS_TONE = {
   RINGING: 'warning',
@@ -36,6 +37,7 @@ export function CallerScreenPop() {
   const dispatch = useDispatch();
   const screenPop = useSelector((state) => state.calls.activeScreenPop);
   const [busy, setBusy] = useState(false);
+  const [createLeadOpen, setCreateLeadOpen] = useState(false);
 
   if (!screenPop) return null;
 
@@ -189,6 +191,11 @@ export function CallerScreenPop() {
                 Last call: {screenPop.recent_call_summary}
               </p>
             )}
+            {screenPop.notes && (
+              <p className="border-t border-slate-200 pt-1.5 text-[11px] text-slate-600 line-clamp-2">
+                {screenPop.notes}
+              </p>
+            )}
           </div>
         )}
 
@@ -238,6 +245,17 @@ export function CallerScreenPop() {
             </button>
           )}
 
+          {isNewCaller && callObj?.id && (
+            <button
+              type="button"
+              onClick={() => setCreateLeadOpen(true)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-medium text-white hover:bg-brand-700"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Create Lead
+            </button>
+          )}
+
           {screenPop.can_view_lead && screenPop.lead_id && (
             <Link
               to={`/leads/${screenPop.lead_id}`}
@@ -249,6 +267,13 @@ export function CallerScreenPop() {
           )}
         </div>
       </div>
+
+      <CreateLeadFromCallModal
+        open={createLeadOpen}
+        callId={callObj?.id}
+        phoneNumber={screenPop.phone_number}
+        onClose={() => setCreateLeadOpen(false)}
+      />
     </aside>
   );
 }

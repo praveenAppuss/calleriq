@@ -94,7 +94,7 @@ def build_screen_pop_payload(
     recent_summary = None
 
     if is_authorized:
-        prior_qs = CallLog.objects.filter(lead=lead, is_demo=False).select_related(
+        prior_qs = CallLog.objects.filter(lead=lead, is_demo=lead.is_demo).select_related(
             "handled_by", "representative"
         )
         if call_log is not None:

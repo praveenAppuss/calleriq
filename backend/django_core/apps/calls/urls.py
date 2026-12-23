@@ -6,6 +6,7 @@ from .integration_views import (
 )
 from .routing_views import (
     CallAcceptView,
+    CallCreateLeadView,
     CallEndView,
     CallEscalateView,
     CallRejectView,
@@ -28,6 +29,7 @@ urlpatterns = [
     path("<uuid:id>/reject/", CallRejectView.as_view(), name="call-reject"),
     path("<uuid:id>/end/", CallEndView.as_view(), name="call-end"),
     path("<uuid:id>/escalate/", CallEscalateView.as_view(), name="call-escalate"),
+    path("<uuid:id>/create-lead/", CallCreateLeadView.as_view(), name="call-create-lead"),
     path("integrations/", TelephonyIntegrationListView.as_view(), name="integration-list"),
     path(
         "integrations/<str:provider>/",

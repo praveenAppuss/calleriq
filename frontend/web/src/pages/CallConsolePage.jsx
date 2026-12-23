@@ -17,6 +17,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
+import { CreateLeadFromCallModal } from '../components/calls/CreateLeadFromCallModal';
 import { apiClient } from '../services/api';
 import {
   dismissScreenPop,
@@ -64,6 +65,7 @@ export function CallConsolePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [createLeadOpen, setCreateLeadOpen] = useState(false);
 
   const activeCall = activeScreenPop?.call || null;
   const activeStatus = activeCall?.status || null;
@@ -320,15 +322,27 @@ export function CallConsolePage() {
               Verified CRM caller context appears here during calls.
             </p>
           ) : activeScreenPop.caller_type === 'NEW_CALLER' ? (
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">
-              <UserPlus className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                No matching CRM lead exists for{' '}
-                <strong className="font-mono">
-                  {activeScreenPop.phone_number}
-                </strong>
-                .
-              </span>
+            <div className="space-y-3">
+              <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">
+                <UserPlus className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  No matching CRM lead exists for{' '}
+                  <strong className="font-mono">
+                    {activeScreenPop.phone_number}
+                  </strong>
+                  . You can handle the call normally or create a new lead below.
+                </span>
+              </div>
+              {activeCall?.id && (
+                <button
+                  type="button"
+                  onClick={() => setCreateLeadOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-xs font-medium text-white hover:bg-brand-700"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Create Lead
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3 text-sm">
@@ -505,6 +519,13 @@ export function CallConsolePage() {
           </div>
         )}
       </Card>
+
+      <CreateLeadFromCallModal
+        open={createLeadOpen}
+        callId={activeCall?.id}
+        phoneNumber={activeScreenPop?.phone_number}
+        onClose={() => setCreateLeadOpen(false)}
+      />
     </div>
   );
 }

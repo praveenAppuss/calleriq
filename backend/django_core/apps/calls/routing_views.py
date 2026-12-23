@@ -9,6 +9,7 @@ from apps.accounts.models import UserRole
 from apps.accounts.permissions import IsSalesRepOrAbove
 from apps.leads.models import Lead
 
+from .models import CallLog
 from .routing import (
     broadcast_call_claimed,
     broadcast_call_ended,
@@ -179,3 +180,119 @@ class SimulatorLeadsView(APIView):
             for lead in qs.order_by("full_name")[:200]
         ]
         return Response({"leads": leads, "pipelines": pipelines}, status=status.HTTP_200_OK)
+
+
+class CallCreateLeadView(APIView):
+    """POST: Create a Lead from an unknown-caller CallLog and link the call atomically."""
+
+    permission_classes = [IsSalesRepOrAbove]
+
+    @extend_schema(summary="Create lead from unknown caller and link call", tags=["Calls"])
+    def post(self, request, id):
+        from django.db import transaction
+        from rest_framework import serializers
+
+        from apps.activities.models import ActivityType, LeadActivity
+        from apps.leads.models import LeadStatus
+        from apps.pipelines.models import Pipeline
+
+        class _PayloadSerializer(serializers.Serializer):
+            full_name = serializers.CharField(max_length=160)
+            pipeline = serializers.UUIDField()
+            location = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+            father_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+            mother_name = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+            notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+        serializer = _PayloadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            call_log = (
+                CallLog.objects.select_for_update(of=("self",))
+                .select_related("lead", "representative", "handled_by")
+                .filter(id=id)
+                .first()
+            )
+            if call_log is None:
+                return Response({"detail": "Call not found."}, status=status.HTTP_404_NOT_FOUND)
+
+            user = request.user
+            if user.role == UserRole.SALES_REP:
+                offered = {str(x) for x in (call_log.offered_to_ids or [])}
+                is_owner = (
+                    call_log.handled_by_id == user.id
+                    or call_log.representative_id == user.id
+                    or str(user.id) in offered
+                )
+                if not is_owner:
+                    return Response(
+                        {"detail": "You are not authorized to create a lead for this call."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+            if call_log.lead_id is not None:
+                return Response(
+                    {"detail": "This call is already linked to an existing lead."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if Lead.objects.filter(normalized_phone_number=call_log.normalized_phone_number).exists():
+                return Response(
+                    {"detail": "A lead with this phone number already exists."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            pipeline = Pipeline.objects.filter(id=data["pipeline"], is_active=True).first()
+            if pipeline is None:
+                return Response(
+                    {"pipeline": ["Selected pipeline does not exist or is inactive."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            assigned_to = (
+                user
+                if user.role == UserRole.SALES_REP
+                else (call_log.handled_by or call_log.representative)
+            )
+            lead = Lead.objects.create(
+                full_name=data["full_name"].strip(),
+                phone_number=call_log.normalized_phone_number,
+                location=data["location"].strip(),
+                father_name=data["father_name"].strip(),
+                mother_name=data["mother_name"].strip(),
+                pipeline=pipeline,
+                assigned_to=assigned_to,
+                status=LeadStatus.NEW,
+                notes=data["notes"].strip(),
+                is_demo=bool(call_log.is_demo),
+            )
+            call_log.lead = lead
+            call_log.save(update_fields=["lead", "updated_at"])
+
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=ActivityType.NOTE,
+                description=f"Lead created from incoming call ({call_log.normalized_phone_number}).",
+                performed_by=user,
+            )
+
+        screen_pop = build_screen_pop_payload(
+            normalized_phone=call_log.normalized_phone_number,
+            lead=lead,
+            call_log=call_log,
+            viewer=user,
+        )
+        return Response(
+            {
+                "lead_id": str(lead.id),
+                "call_log_id": str(call_log.id),
+                "full_name": lead.full_name,
+                "phone_number": lead.normalized_phone_number,
+                "pipeline_name": pipeline.name,
+                "is_demo": lead.is_demo,
+                "screen_pop": screen_pop,
+            },
+            status=status.HTTP_201_CREATED,
+        )
