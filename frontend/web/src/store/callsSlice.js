@@ -59,6 +59,31 @@ const callsSlice = createSlice({
       state.activeScreenPop = null;
       state.activeEventType = null;
     },
+    handleCallClaimed(state, action) {
+      const { call_log_id, keep_active, screen_pop } = action.payload;
+      if (keep_active && screen_pop) {
+        state.activeEventType = 'call_answered';
+        state.activeScreenPop = screen_pop;
+      } else if (
+        state.activeScreenPop?.call?.id === call_log_id ||
+        !keep_active
+      ) {
+        state.activeScreenPop = null;
+        state.activeEventType = null;
+      }
+    },
+    handleCallEnded(state, action) {
+      const { call_log_id, provider_call_id } = action.payload;
+      const activeId = state.activeScreenPop?.call?.id;
+      const activeProviderId = state.activeScreenPop?.call?.provider_call_id;
+      if (
+        (call_log_id && activeId === call_log_id) ||
+        (provider_call_id && activeProviderId === provider_call_id)
+      ) {
+        state.activeScreenPop = null;
+        state.activeEventType = null;
+      }
+    },
     resetCallsState() {
       return initialState;
     },
@@ -87,6 +112,8 @@ export const {
   setWsStatus,
   receiveCallEvent,
   dismissScreenPop,
+  handleCallClaimed,
+  handleCallEnded,
   resetCallsState,
 } = callsSlice.actions;
 
