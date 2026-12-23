@@ -180,3 +180,125 @@ class Stage10InternalEventIngestionRegressionTests(APITestCase):
         self.assertIsNotNone(call.routing_timeout_seconds)
         self.assertEqual(call.lead_id, self.lead.id)
         self.assertIn(str(self.rep.id), call.offered_to_ids)
+
+
+class Stage10DemoDataSeparationTests(APITestCase):
+    """Confirms is_demo=True records are excluded from normal operational screens."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="sep_admin",
+            email="demo.admin.sep@example.com",
+            password="StrongPassword!123",
+            role=UserRole.ADMIN,
+        )
+        self.demo_pipeline = Pipeline.objects.create(
+            name="[DEMO] Seeded Pipeline",
+            source_type=PipelineSourceType.WEBINAR,
+            is_active=True,
+            is_demo=True,
+        )
+        self.real_pipeline = Pipeline.objects.create(
+            name="Enterprise Inbound",
+            source_type=PipelineSourceType.WEBSITE,
+            is_active=True,
+            is_demo=False,
+        )
+        self.demo_lead = Lead.objects.create(
+            full_name="Demo Sample Lead",
+            phone_number="+919876509901",
+            pipeline=self.demo_pipeline,
+            is_demo=True,
+        )
+        self.real_lead = Lead.objects.create(
+            full_name="Genuine Buyer",
+            phone_number="+919876509902",
+            pipeline=self.real_pipeline,
+            is_demo=False,
+        )
+        LeadActivity.objects.create(
+            lead=self.demo_lead,
+            activity_type=ActivityType.NOTE,
+            description="Demo activity should stay hidden.",
+            performed_by=self.admin,
+        )
+        now = datetime.now(timezone.utc)
+        CallLog.objects.create(
+            lead=self.demo_lead,
+            phone_number=self.demo_lead.phone_number,
+            direction="INBOUND",
+            status="COMPLETED",
+            provider="demo",
+            provider_call_id="sep-demo-call-1",
+            started_at=now,
+            is_demo=True,
+        )
+        CallLog.objects.create(
+            lead=self.real_lead,
+            phone_number=self.real_lead.phone_number,
+            direction="INBOUND",
+            status="COMPLETED",
+            provider="mock",
+            provider_call_id="sep-real-call-1",
+            started_at=now,
+            is_demo=False,
+        )
+
+    def test_operational_endpoints_exclude_demo_and_keep_genuine_records(self):
+        # Demo admin account itself must still be able to authenticate.
+        self.client.force_authenticate(user=self.admin)
+
+        leads_res = self.client.get(reverse("leads:lead-list"))
+        self.assertEqual(leads_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(leads_res.data["count"], 1)
+        self.assertEqual(leads_res.data["results"][0]["full_name"], "Genuine Buyer")
+
+        pipes_res = self.client.get(reverse("pipelines:pipeline-list"))
+        self.assertEqual(pipes_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(pipes_res.data["count"], 1)
+        self.assertEqual(pipes_res.data["results"][0]["name"], "Enterprise Inbound")
+        self.assertEqual(pipes_res.data["results"][0]["lead_count"], 1)
+
+        calls_res = self.client.get(reverse("calls:call-list"))
+        self.assertEqual(calls_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(calls_res.data["count"], 1)
+        self.assertEqual(calls_res.data["results"][0]["provider_call_id"], "sep-real-call-1")
+
+        sim_res = self.client.get(reverse("calls:simulator-leads"))
+        self.assertEqual(sim_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(sim_res.data["leads"]), 1)
+        self.assertEqual(sim_res.data["leads"][0]["full_name"], "Genuine Buyer")
+
+        dash_res = self.client.get(reverse("common:dashboard-summary"))
+        self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_res.data["total_leads"], 1)
+        self.assertEqual(dash_res.data["active_pipelines"], 1)
+        self.assertEqual(dash_res.data["total_calls"], 1)
+        self.assertEqual(len(dash_res.data["recent_activities"]), 0)
+
+    def test_empty_genuine_state_returns_zeroes_without_demo_fallback(self):
+        self.real_lead.delete()
+        self.real_pipeline.delete()
+        CallLog.objects.filter(is_demo=False).delete()
+
+        self.client.force_authenticate(user=self.admin)
+        dash_res = self.client.get(reverse("common:dashboard-summary"))
+        self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_res.data["total_leads"], 0)
+        self.assertEqual(dash_res.data["new_leads"], 0)
+        self.assertEqual(dash_res.data["converted_leads"], 0)
+        self.assertEqual(dash_res.data["active_pipelines"], 0)
+        self.assertEqual(dash_res.data["total_calls"], 0)
+        self.assertEqual(dash_res.data["recent_activities"], [])
+
+        leads_res = self.client.get(reverse("leads:lead-list"))
+        self.assertEqual(leads_res.data["count"], 0)
+        self.assertEqual(leads_res.data["results"], [])
+
+        pipes_res = self.client.get(reverse("pipelines:pipeline-list"))
+        self.assertEqual(pipes_res.data["count"], 0)
+        self.assertEqual(pipes_res.data["results"], [])
+
+        sim_res = self.client.get(reverse("calls:simulator-leads"))
+        self.assertEqual(sim_res.data["leads"], [])
+

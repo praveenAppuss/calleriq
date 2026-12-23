@@ -51,9 +51,11 @@ class DashboardSummaryView(APIView):
     )
     def get(self, request):
         user = request.user
-        leads_qs = Lead.objects.filter(is_archived=False)
-        calls_qs = CallLog.objects.all()
-        activities_qs = LeadActivity.objects.select_related("lead", "performed_by")
+        leads_qs = Lead.objects.filter(is_archived=False, is_demo=False)
+        calls_qs = CallLog.objects.filter(is_demo=False)
+        activities_qs = LeadActivity.objects.select_related("lead", "performed_by").filter(
+            lead__is_demo=False
+        )
 
         if user.role == UserRole.SALES_REP:
             leads_qs = leads_qs.filter(assigned_to=user)
@@ -87,7 +89,7 @@ class DashboardSummaryView(APIView):
                 "total_leads": leads_qs.count(),
                 "new_leads": status_counts.get(LeadStatus.NEW, 0),
                 "converted_leads": status_counts.get(LeadStatus.CONVERTED, 0),
-                "active_pipelines": Pipeline.objects.filter(is_active=True).count(),
+                "active_pipelines": Pipeline.objects.filter(is_active=True, is_demo=False).count(),
                 "total_calls": calls_qs.count(),
                 "status_breakdown": status_breakdown,
                 "recent_activities": recent,

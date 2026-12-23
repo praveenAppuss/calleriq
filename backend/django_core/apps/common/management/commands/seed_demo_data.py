@@ -96,8 +96,12 @@ class Command(BaseCommand):
                         "source_type": source_type,
                         "description": description,
                         "is_active": True,
+                        "is_demo": True,
                     },
                 )
+                if not pipeline.is_demo:
+                    pipeline.is_demo = True
+                    pipeline.save(update_fields=["is_demo"])
                 pipelines.append(pipeline)
 
             leads = []
@@ -117,8 +121,12 @@ class Command(BaseCommand):
                         "assigned_to": assignee,
                         "status": status,
                         "notes": "[DEMO] Synthetic record created by seed_demo_data.",
+                        "is_demo": True,
                     },
                 )
+                if not lead.is_demo:
+                    lead.is_demo = True
+                    lead.save(update_fields=["is_demo"])
                 leads.append(lead)
 
                 # Repeatable activities per lead (check existence by description marker).
@@ -160,7 +168,7 @@ class Command(BaseCommand):
                 started = now - timedelta(hours=(idx + 1) * 3)
                 answered = started + timedelta(seconds=12) if duration is not None else None
                 ended = answered + timedelta(seconds=duration) if answered and duration is not None else None
-                CallLog.objects.get_or_create(
+                call_obj, _ = CallLog.objects.get_or_create(
                     provider="demo",
                     provider_call_id=call_id,
                     defaults={
@@ -173,8 +181,12 @@ class Command(BaseCommand):
                         "answered_at": answered,
                         "ended_at": ended,
                         "duration_seconds": duration,
+                        "is_demo": True,
                     },
                 )
+                if not call_obj.is_demo:
+                    call_obj.is_demo = True
+                    call_obj.save(update_fields=["is_demo"])
 
         self.stdout.write(
             self.style.SUCCESS(

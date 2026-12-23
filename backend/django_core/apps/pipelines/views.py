@@ -1,6 +1,6 @@
 """DRF views for complete Pipeline management with safe deactivation."""
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, generics, status
 from rest_framework.response import Response
@@ -26,7 +26,9 @@ class PipelineListCreateView(generics.ListCreateAPIView):
         return [IsSalesRepOrAbove()]
 
     def get_queryset(self):
-        qs = Pipeline.objects.annotate(lead_count=Count("leads"))
+        qs = Pipeline.objects.filter(is_demo=False).annotate(
+            lead_count=Count("leads", filter=Q(leads__is_demo=False))
+        )
         source_type = self.request.query_params.get("source_type")
         is_active = self.request.query_params.get("is_active")
         if source_type:
@@ -57,7 +59,9 @@ class PipelineDetailUpdateDeleteView(generics.RetrieveUpdateDestroyAPIView):
         return [IsSalesRepOrAbove()]
 
     def get_queryset(self):
-        return Pipeline.objects.annotate(lead_count=Count("leads"))
+        return Pipeline.objects.filter(is_demo=False).annotate(
+            lead_count=Count("leads", filter=Q(leads__is_demo=False))
+        )
 
     @extend_schema(summary="Retrieve pipeline details", tags=["Pipelines"])
     def get(self, request, *args, **kwargs):

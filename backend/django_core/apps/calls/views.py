@@ -36,7 +36,7 @@ class CallLogListView(generics.ListAPIView):
     ordering = ["-started_at"]
 
     def get_queryset(self):
-        qs = CallLog.objects.select_related("lead", "representative")
+        qs = CallLog.objects.select_related("lead", "representative").filter(is_demo=False)
         user = self.request.user
         if user.role in {UserRole.ADMIN, UserRole.MANAGER}:
             return qs

@@ -147,7 +147,10 @@ class SimulatorLeadsView(APIView):
                 {"detail": "Call simulator is restricted to Admin and Manager accounts."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(is_archived=False)
+        qs = Lead.objects.select_related("pipeline", "assigned_to").filter(
+            is_archived=False,
+            is_demo=False,
+        )
         pipeline_id = request.query_params.get("pipeline")
         if pipeline_id:
             qs = qs.filter(pipeline_id=pipeline_id)
