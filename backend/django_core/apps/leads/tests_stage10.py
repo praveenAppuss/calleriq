@@ -302,3 +302,81 @@ class Stage10DemoDataSeparationTests(APITestCase):
         sim_res = self.client.get(reverse("calls:simulator-leads"))
         self.assertEqual(sim_res.data["leads"], [])
 
+
+class Stage10SimulatorClassificationTests(APITestCase):
+    """Ensures all mock simulator calls are marked is_demo=True while real providers stay False."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="cls_admin",
+            email="cls.admin@example.com",
+            password="StrongPassword!123",
+            role=UserRole.ADMIN,
+        )
+        self.rep = User.objects.create_user(
+            username="cls_rep",
+            email="cls.rep@example.com",
+            password="StrongPassword!123",
+            role=UserRole.SALES_REP,
+            is_available=True,
+        )
+        self.pipeline = Pipeline.objects.create(
+            name="Real Inbound",
+            source_type=PipelineSourceType.WEBSITE,
+            is_active=True,
+            is_demo=False,
+        )
+        self.lead = Lead.objects.create(
+            full_name="Real Lead",
+            phone_number="+919876509950",
+            pipeline=self.pipeline,
+            assigned_to=self.rep,
+            is_demo=False,
+        )
+
+    def _ingest(self, provider: str, call_id: str, event_id: str, phone: str):
+        return self.client.post(
+            reverse("calls:internal-event-ingest"),
+            {
+                "provider": provider,
+                "provider_event_id": event_id,
+                "provider_call_id": call_id,
+                "event_type": "incoming_call",
+                "direction": "inbound",
+                "from_number": phone,
+                "to_number": "+14155550100",
+                "occurred_at": datetime.now(timezone.utc).isoformat(),
+                "metadata": {"source": "call_simulator" if provider == "mock" else "provider_webhook"},
+            },
+            format="json",
+            HTTP_X_INTERNAL_SERVICE_TOKEN=settings.INTERNAL_SERVICE_TOKEN,
+        )
+
+    def test_mock_known_and_unknown_calls_marked_demo_while_real_provider_visible(self):
+        # 1) Mock call matching genuine lead -> is_demo=True
+        r_known = self._ingest("mock", "cls-mock-known", "cls-e1", self.lead.phone_number)
+        self.assertEqual(r_known.status_code, status.HTTP_200_OK)
+        self.assertTrue(CallLog.objects.get(provider_call_id="cls-mock-known").is_demo)
+
+        # 2) Mock call from unknown number -> is_demo=True
+        r_unknown = self._ingest("mock", "cls-mock-unknown", "cls-e2", "+14155559988")
+        self.assertEqual(r_unknown.status_code, status.HTTP_200_OK)
+        self.assertTrue(CallLog.objects.get(provider_call_id="cls-mock-unknown").is_demo)
+
+        # 3) Real provider call -> is_demo=False
+        r_real = self._ingest("twilio", "cls-real-1", "cls-e3", self.lead.phone_number)
+        self.assertEqual(r_real.status_code, status.HTTP_200_OK)
+        self.assertFalse(CallLog.objects.get(provider_call_id="cls-real-1").is_demo)
+
+        # Operational APIs exclude mock calls and include only the real provider call.
+        self.client.force_authenticate(user=self.admin)
+        calls_res = self.client.get(reverse("calls:call-list"))
+        self.assertEqual(calls_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(calls_res.data["count"], 1)
+        self.assertEqual(calls_res.data["results"][0]["provider_call_id"], "cls-real-1")
+
+        dash_res = self.client.get(reverse("common:dashboard-summary"))
+        self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_res.data["total_calls"], 1)
+
+

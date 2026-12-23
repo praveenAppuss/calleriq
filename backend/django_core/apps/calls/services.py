@@ -247,6 +247,7 @@ def ingest_normalized_call_event(payload: dict) -> dict:
         lead.assigned_to if lead and lead.assigned_to_id else preferred_rep
     )
     new_status = EVENT_TYPE_TO_STATUS.get(event_type, CallStatus.RINGING)
+    is_demo_call = provider in {"mock", "demo"}
 
     existing_event = CallEvent.objects.select_related("call_log").filter(
         provider=provider, provider_event_id=provider_event_id
@@ -285,6 +286,7 @@ def ingest_normalized_call_event(payload: dict) -> dict:
                 "answered_at": occurred_at if new_status == CallStatus.ANSWERED else None,
                 "ended_at": occurred_at if new_status in {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.REJECTED} else None,
                 "duration_seconds": duration_seconds,
+                "is_demo": is_demo_call,
                 "metadata": metadata,
             },
         )
